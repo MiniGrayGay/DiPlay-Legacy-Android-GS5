@@ -2955,7 +2955,9 @@ class CarPlayHostActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     if (controllerGeneration != restartGeneration || startupRetryStopped) return@runOnUiThread
-                    startupRetryBudget.disconnected()
+                    if (startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())) {
+                        appendLog("wireless startup retry budget reset: the ended session had been stable")
+                    }
                     secondScreen.stop()
                     invalidateMainPicture()
                     activeAirPlaySession = null
@@ -2981,7 +2983,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onTransportError(message: String) {
                 runOnUiThread {
                     if (controllerGeneration != restartGeneration || startupRetryStopped) return@runOnUiThread
-                    startupRetryBudget.disconnected()
+                    startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
                     secondScreen.stop()
                     invalidateMainPicture()
                     if (menuOpen) {
@@ -4046,7 +4048,7 @@ class CarPlayHostActivity : ComponentActivity() {
             return
         }
         val size = activeDisplaySize ?: return
-        startupRetryBudget.disconnected()
+        startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
         startupRetryButton?.visibility = View.GONE
         appendLog(reason)
         secondScreen.stop()
@@ -4222,7 +4224,7 @@ class CarPlayHostActivity : ComponentActivity() {
         secondScreen.stop()
         invalidateMainPicture()
         resetSidePanel()
-        startupRetryBudget.disconnected()
+        startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
         val oldController = controller
