@@ -3,6 +3,7 @@ package com.shilapi.xcertplay
 import android.hardware.display.DisplayManager
 import android.view.Display
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
@@ -57,6 +58,42 @@ class ClusterMapPresentationTest {
         assertEquals(1f, video.alpha, 0.001f)
         assertEquals(0.4f, label.alpha, 0.001f)
         assertEquals(android.view.View.VISIBLE, label.visibility)
+    }
+
+    @Test fun keepsShowingWhenTheSystemCancelsOverChangedMetrics() {
+        val id = display(CLUSTER)
+        val presentation = ClusterMapPresentation(context, manager.getDisplay(id)) {}
+        var kept = 0
+        presentation.onSystemCancelKept = { kept++ }
+        try {
+            presentation.show()
+            // What Presentation does in show() / on a display change when the metrics differ (#11).
+            presentation.cancel()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertTrue(presentation.isShowing)
+            assertEquals(1, kept)
+        } finally {
+            presentation.dismiss()
+            ShadowDisplayManager.removeDisplay(id)
+        }
+    }
+
+    @Test fun closesWhenTheDisplayGoesAway() {
+        val id = display(CLUSTER)
+        val presentation = ClusterMapPresentation(context, manager.getDisplay(id)) {}
+        var kept = 0
+        presentation.onSystemCancelKept = { kept++ }
+        try {
+            presentation.show()
+            // What Presentation does when its display is removed.
+            presentation.onDisplayRemoved()
+            presentation.cancel()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertFalse(presentation.isShowing)
+            assertEquals(0, kept)
+        } finally {
+            ShadowDisplayManager.removeDisplay(id)
+        }
     }
 
     private fun surfaceView(view: android.view.View): android.view.SurfaceView? {

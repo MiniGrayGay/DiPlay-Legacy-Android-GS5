@@ -1363,6 +1363,8 @@ class CarPlayHostActivity : ComponentActivity() {
         if (guangqi) {
             ClusterMapPresentation.reclaimGuangqi()?.let { retained ->
                 retained.rebindSurfaceCallback { surface -> runOnUiThread { onClusterSurface(surface) } }
+                // The listeners still point at the Activity that created it.
+                watchClusterPresentation(retained, guangqi = true)
                 clusterPresentation = retained
                 updateClusterMapShown()
                 retained.setStreamActive(SCREEN_TYPE_ALT in activeScreenStreamTypes)
@@ -1379,17 +1381,11 @@ class CarPlayHostActivity : ComponentActivity() {
         // Guangqi: use applicationContext so the Presentation window outlives this Activity.
         val ctx = if (guangqi) applicationContext else this
         val presentation = ClusterMapPresentation(ctx, display) { surface -> runOnUiThread { onClusterSurface(surface) } }
-        // The system dismisses a presentation when its display goes away; allow a new one on resume.
-        presentation.setOnDismissListener {
-            if (clusterPresentation === presentation) {
-                clusterPresentation = null
-                updateClusterMapShown()
-            }
-            if (guangqi) ClusterMapPresentation.releaseGuangqi()
-        }
+        watchClusterPresentation(presentation, guangqi)
         try {
             presentation.show()
             clusterPresentation = presentation
+            clusterPresentationShownAt = SystemClock.elapsedRealtime()
             if (guangqi) ClusterMapPresentation.retainGuangqi(presentation)
             updateClusterMapShown()
             presentation.setStreamActive(SCREEN_TYPE_ALT in activeScreenStreamTypes)
@@ -1402,6 +1398,46 @@ class CarPlayHostActivity : ComponentActivity() {
             Log.w(ClusterMapPresentation.TAG, "cluster presentation failed", error)
             appendLog("Cluster map: presentation failed ${error.javaClass.simpleName}: ${error.message}")
         }
+    }
+
+    private var clusterPresentationShownAt = 0L
+    private var clusterRebuilds = 0
+    private val rebuildClusterPresentation = Runnable {
+        if (!isDestroyed && !isFinishing) ensureClusterPresentation()
+    }
+
+    /**
+     * The system can still close the layer (display removed, window torn down). While it is
+     * DiPlay's current layer, that is not DiPlay's own closing: build it again a little later, which
+     * also reports ready to the Guangqi cluster again. [dismissClusterPresentation] clears
+     * [clusterPresentation] before it dismisses, so DiPlay's own closing does not rebuild.
+     */
+    private fun watchClusterPresentation(presentation: ClusterMapPresentation, guangqi: Boolean) {
+        presentation.onSystemCancelKept = {
+            runOnUiThread { appendLog("Cluster map: the system tried to close the layer (display metrics changed); kept it") }
+        }
+        presentation.setOnDismissListener {
+            if (guangqi) ClusterMapPresentation.forgetGuangqi(presentation)
+            if (clusterPresentation !== presentation) return@setOnDismissListener
+            clusterPresentation = null
+            updateClusterMapShown()
+            scheduleClusterRebuild()
+        }
+    }
+
+    private fun scheduleClusterRebuild() {
+        if (isDestroyed || isFinishing) return
+        // A layer that stayed up for a while starts the count again.
+        if (SystemClock.elapsedRealtime() - clusterPresentationShownAt > CLUSTER_REBUILD_RESET_MILLIS) clusterRebuilds = 0
+        if (clusterRebuilds >= CLUSTER_REBUILD_LIMIT) {
+            appendLog("Cluster map: closed by the system again; stopped after $CLUSTER_REBUILD_LIMIT rebuilds")
+            return
+        }
+        clusterRebuilds++
+        val delay = CLUSTER_REBUILD_DELAY_MILLIS * clusterRebuilds
+        appendLog("Cluster map: closed by the system; rebuilding in ${delay}ms ($clusterRebuilds/$CLUSTER_REBUILD_LIMIT)")
+        mainHandler.removeCallbacks(rebuildClusterPresentation)
+        mainHandler.postDelayed(rebuildClusterPresentation, delay)
     }
 
     private fun applyClusterTurnOverlay() {
@@ -1760,6 +1796,7 @@ class CarPlayHostActivity : ComponentActivity() {
         removeVideoSurfaceProbe()
         fallbackVideoView?.holder?.removeCallback(fallbackSurfaceCallback)
         mainHandler.removeCallbacks(refreshTurnOverlay)
+        mainHandler.removeCallbacks(rebuildClusterPresentation)
         mainHandler.removeCallbacks(hideDockRunnable)
         AirPlayPersistence.overlaySettingsListener = null
         com.shilapi.xcertplay.hud.NavigationOutputs.setTurnOverlayListener(null)
@@ -4862,6 +4899,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private companion object {
+        private const val CLUSTER_REBUILD_LIMIT = 5
+        private const val CLUSTER_REBUILD_DELAY_MILLIS = 1_000L // 1 s, 2 s, … 5 s
+        private const val CLUSTER_REBUILD_RESET_MILLIS = 30_000L
         const val SIDE_PANEL_REFRESH_MILLIS = 5_000L
         const val TAG = "xcertplay-usb"
         const val SCREEN_TYPE_MAIN = 110

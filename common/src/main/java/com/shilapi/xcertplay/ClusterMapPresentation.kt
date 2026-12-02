@@ -44,6 +44,33 @@ internal class ClusterMapPresentation(
     var outputSurface: Surface? = null
         private set
 
+    /** Called each time [cancel] keeps the layer showing instead of closing it. */
+    var onSystemCancelKept: (() -> Unit)? = null
+    private var displayRemoved = false
+
+    override fun onDisplayRemoved() {
+        displayRemoved = true
+        super.onDisplayRemoved()
+    }
+
+    /**
+     * Presentation cancels itself whenever the cluster display's metrics differ from the ones it was
+     * created with: in show() and on every later display change. On the GS4 (Android 6.0.1) this
+     * happens right in show() while the car's own cluster navigation is set up ("Presentation is
+     * being dismissed because the display metrics have changed"), and the cluster then falls back
+     * to its own screen (issue #11). The layer is one full-window SurfaceView with a placeholder,
+     * so it does not depend on those metrics: it keeps showing. Only a removed display closes it;
+     * DiPlay's own closing goes through dismiss(), not here.
+     */
+    override fun cancel() {
+        if (displayRemoved || !display.isValid) {
+            super.cancel()
+            return
+        }
+        Log.i(TAG, "kept cluster presentation after the system cancelled it (display metrics changed)")
+        onSystemCancelKept?.invoke()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Guangqi: the placeholder shows on the cluster from DiPlay's start, also at night, so it is dark.
@@ -148,6 +175,11 @@ internal class ClusterMapPresentation(
         fun retainGuangqi(presentation: ClusterMapPresentation) { retainedGuangqi = presentation }
         fun reclaimGuangqi(): ClusterMapPresentation? = retainedGuangqi?.takeIf { it.isShowing }
         fun releaseGuangqi() { retainedGuangqi?.let { runCatching { it.dismiss() } }; retainedGuangqi = null }
+
+        /** Forgets [presentation] if it is still the retained one; a newer one stays. */
+        fun forgetGuangqi(presentation: ClusterMapPresentation) {
+            if (retainedGuangqi === presentation) retainedGuangqi = null
+        }
 
         /** The cluster is the first other presentation display; on Guangqi it is the only one ("HDMI 屏幕"). */
         fun findDisplay(context: Context): Display? {
