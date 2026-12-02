@@ -49,6 +49,10 @@ class DiPlayApplication : Application() {
                 GuangqiVolumeTakeover.start(this)
             } catch (ignored: Throwable) {
             }
+            try {
+                com.shilapi.xcertplay.orchestration.GuangqiStockMaps.start(this)
+            } catch (ignored: Throwable) {
+            }
         }
     }
 

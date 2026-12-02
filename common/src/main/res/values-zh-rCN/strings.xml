@@ -326,6 +326,11 @@
     <string name="your_report_was_saved_to_the_selected_location">报告已保存到所选位置。</string>
     <string name="cluster_turn_info">仪表显示转向提示（实验性）</string>
     <string name="cluster_turn_info_description">把 CarPlay 的下一个路口转向、距离和剩余里程发给原车仪表，显示在原车高德导航用的位置。限速 iPhone 不提供，不会显示。立即生效。</string>
+    <string name="settings_stock_maps">原车地图</string>
+    <string name="settings_stock_maps_off">不处理</string>
+    <string name="settings_stock_maps_force_stop">强行停止</string>
+    <string name="settings_stock_maps_disable">停用</string>
+    <string name="settings_stock_maps_description">针对原车的腾讯地图和高德地图。它们在运行时，仪表可能显示原车地图而不是 CarPlay。强行停止：DiPlay 启动时和每次连接时停掉，车机可能再把它拉起来。停用：直接停用；有的车机重启后会自己恢复，所以每次启动和连接时都会再停用一次。改回其他选项时，只恢复 DiPlay 停用的地图。立即生效。</string>
     <string name="cluster_waiting_for_carplay">DiPlay · 等待 CarPlay 连接</string>
     <string name="cluster_waiting_for_map">DiPlay · 等待 CarPlay 地图</string>
     <string name="option_size_huge">超大</string>

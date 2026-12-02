@@ -365,6 +365,11 @@
     <string name="your_report_was_saved_to_the_selected_location">Your report was saved to the selected location.</string>
     <string name="cluster_turn_info">Turn-by-turn on the cluster (experimental)</string>
     <string name="cluster_turn_info_description">Sends CarPlay\'s next turn, its distance and the distance left to the car\'s cluster, which shows them where it shows the stock navigation\'s. The iPhone sends no speed limit. Takes effect at once.</string>
+    <string name="settings_stock_maps">Car\'s own maps</string>
+    <string name="settings_stock_maps_off">Leave alone</string>
+    <string name="settings_stock_maps_force_stop">Force stop</string>
+    <string name="settings_stock_maps_disable">Disable</string>
+    <string name="settings_stock_maps_description">For the car\'s own Tencent Maps and AMap. While one of them runs, the cluster can show it instead of CarPlay. Force stop: stopped when DiPlay starts and at each connection; the car may start them again. Disable: turned off, and turned off again at each start and connection, since some cars turn them back on after a restart. Choosing another option turns back on only the maps DiPlay disabled. Takes effect at once.</string>
     <string name="cluster_waiting_for_carplay">DiPlay · waiting for CarPlay</string>
     <string name="cluster_waiting_for_map">DiPlay · waiting for the CarPlay map</string>
     <string name="option_size_huge">Huge</string>

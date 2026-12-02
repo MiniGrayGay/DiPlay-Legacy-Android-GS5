@@ -1747,6 +1747,18 @@ class DiPlayActivity : ComponentActivity() {
                 toggle(card, getString(R.string.cluster_turn_info), getString(R.string.cluster_turn_info_description),
                     AirPlayPersistence.loadClusterTurnInfo(this)) { AirPlayPersistence.saveClusterTurnInfo(this, it) }
             }
+            if (clusterMapEnabled && GuangqiCluster.present(this)) {
+                val stockMaps = com.shilapi.xcertplay.orchestration.GuangqiStockMaps
+                val modes = com.shilapi.xcertplay.orchestration.GuangqiStockMaps.Mode.entries
+                choice(card, getString(R.string.settings_stock_maps), listOf(
+                    getString(R.string.settings_stock_maps_off),
+                    getString(R.string.settings_stock_maps_force_stop),
+                    getString(R.string.settings_stock_maps_disable),
+                ), modes.indexOf(stockMaps.mode(this)).coerceAtLeast(0), reconnects = false) {
+                    stockMaps.setMode(this, modes[it])
+                }
+                card.addView(label(getString(R.string.settings_stock_maps_description), 14, MUTED))
+            }
             if (clusterMapEnabled) {
                 resolutionSettingControl(
                     card, R.string.cluster_resolution, R.string.cluster_resolution_hint,

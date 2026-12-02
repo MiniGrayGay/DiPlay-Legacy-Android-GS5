@@ -71,6 +71,14 @@ internal class CarPlayStartup(
         if (closed || ready) return
         if (!gaodeAttempted) {
             gaodeAttempted = true
+            // The driver asked DiPlay to keep the stock maps off; launching AMap here would undo it.
+            val stockMaps = com.shilapi.xcertplay.orchestration.GuangqiStockMaps.mode(activity)
+            if (stockMaps != com.shilapi.xcertplay.orchestration.GuangqiStockMaps.Mode.OFF) {
+                Log.i(TAG, "Stock maps set to ${stockMaps.key}; skipping display-route warmup")
+                ready = true
+                onReady()
+                return
+            }
             val runningPackage = runningGaodePackage()
             if (runningPackage != null) {
                 Log.i(TAG, "Gaode already running: $runningPackage; skipping display-route warmup")

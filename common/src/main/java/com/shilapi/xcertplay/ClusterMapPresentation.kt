@@ -180,7 +180,8 @@ internal class ClusterMapPresentation(
                 ?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).orEmpty()
             appendLine("presentationDisplayIds=${presentations.joinToString { it.displayId.toString() }}")
             val selected = findDisplay(context)
-            append("selectedCluster=${selected?.let { "${it.displayId}:${it.name}" } ?: "none"}")
+            appendLine("selectedCluster=${selected?.let { "${it.displayId}:${it.name}" } ?: "none"}")
+            append("stockMaps=${com.shilapi.xcertplay.orchestration.GuangqiStockMaps.describe(context)}")
         }
 
         fun sizeOf(display: Display): Point = Point().also {

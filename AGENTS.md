@@ -124,6 +124,8 @@ Until a navigation source reports ready, the cluster MCU draws its own "导航�
 
 The VPU decodes about 37 fps of 720p in total, and SurfaceFlinger alternates the main and cluster layers. On this unit the cluster stream defaults to 4 fps at 100% of 1280×720 (`GuangqiCluster.CLUSTER_FPS`, `CLUSTER_SCALE_PERCENT`). The safe area measured on the car is 964×550 inside that layer: left 158, top 82, right 158, bottom 88. `CarPlayClusterDisplay`'s 30 fps and BYD-panel safe area are the generic defaults and are not used when `gaei.cluster.service` is installed.
 
+A running stock map takes the cluster from our layer. On the GS4 (A39 AVNT, Android 6), `gaei.cluster.service` also opens AMap's cluster widget when we report ready (issues #11, #12). `GuangqiStockMaps` handles the stock Tencent Maps (`com.tencent.wecarnavi`) and AMap (`com.autonavi.amapauto`) as the driver chooses in Settings → cluster map: leave them alone (default), force-stop them, or disable them. The choice is applied when the main process starts and at every CarPlay session, because that head unit turns a disabled map back on after a restart. Leaving "disable" turns back on only the maps DiPlay disabled; maps the driver disabled stay off. While the choice is not "leave alone", `CarPlayStartup` skips its AMap warmup.
+
 Test overrides `debug.diplay.cl.mm`, `debug.diplay.cl.url`, and `debug.diplay.cl.safe` are root `setprop`s and apply at the next CarPlay connection (`GuangqiCluster.Tuning`).
 
 ### Location, speed, and wheel keys

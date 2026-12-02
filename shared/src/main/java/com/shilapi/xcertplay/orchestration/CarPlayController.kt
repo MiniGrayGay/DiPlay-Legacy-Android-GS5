@@ -382,6 +382,7 @@ class CarPlayController(
                 NavigationOutputs.start()
                 GuangqiCarlifeKeys.sessionStarted(appContext, this@CarPlayController, ::debugLog)
                 GuangqiVolumeTakeover.sessionStarted(::debugLog)
+                GuangqiStockMaps.sessionStarted(appContext, ::debugLog)
                 GuangqiStandingMicrophone.sessionStarted(appContext, this@CarPlayController, ::debugLog)
                 com.shilapi.xcertplay.glance.CarPlayGlance.setConnected(true)
                 // The gear may have changed since /info.
