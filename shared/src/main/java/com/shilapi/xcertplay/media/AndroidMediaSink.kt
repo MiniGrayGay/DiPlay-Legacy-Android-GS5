@@ -2323,6 +2323,26 @@ private class AudioRenderer(
     private fun configureCodec(mime: String) {
         if (codec != null || softwareOpusDecoder != null) return
         codecMime = mime
+        // IKTCRS: Android only added MediaCodec Opus support in API 21 (Android 5.0).
+        // On API < 21, calling MediaCodec.createDecoderByType("audio/opus") always throws
+        // IOException in native_setup and logs a misleading renderer-failed error before
+        // falling back to our bundled libopus decoder. Go straight to NativeOpusDecoder.
+        if (mime == MediaFormat.MIMETYPE_AUDIO_OPUS && realSdkInt() < Build.VERSION_CODES.LOLLIPOP) {
+            softwareOpusDecoder = NativeOpusDecoder.create(format.sampleRate, format.channels)?.also {
+                report(
+                    "Audio: using bundled software Opus decoder directly on api=${realSdkInt()} " +
+                        "rate=${format.sampleRate} channels=${format.channels}",
+                )
+            }
+            if (softwareOpusDecoder == null) {
+                report(
+                    "Audio: bundled software Opus decoder unavailable on this device " +
+                        "(${NativeOpusDecoder.failureReason ?: "unknown reason"}); " +
+                        "this stream will stay silent",
+                )
+            }
+            return
+        }
         codec = createConfiguredDecoder(mime, forceSoftware = false)
         if (codec == null) {
             // Issue #272: creating the telephony Opus decoder can fail outright on
