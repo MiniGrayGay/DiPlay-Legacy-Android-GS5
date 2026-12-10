@@ -62,6 +62,7 @@ class NcmUsbBridge internal constructor(
     private val writeWatchdogFired = AtomicBoolean(false)
     private var inboundFrameSeen = false
     private var consecutiveWriteFailures = 0
+    private var writeFailureStartedNs = 0L
     /** Issue #352-Q4 & #368: bulk-OUT queue-vs-wire split (frames in, chunks out, bytes out). */
     private var ncmWriteEnqueuedFrames = 0
     private var ncmWriteSubmittedChunks = 0
@@ -170,6 +171,7 @@ class NcmUsbBridge internal constructor(
         ensureWriteWatchdog()
         ensureStallWatchdog()
         writeInFlightSinceNs = System.nanoTime()
+        var completedBytes = 0L
         var failedAfterNanos = 0L
         var errno = 0
         val transferred = try {
@@ -181,6 +183,7 @@ class NcmUsbBridge internal constructor(
                     lastBulkOutSuccessNs = System.nanoTime()
                     ncmWriteCompletedChunks++
                     ncmWriteSuccessBytes += written
+                    completedBytes += written
                     return@writeUsbChunks written
                 }
                 failedAfterNanos = System.nanoTime() - started
@@ -196,6 +199,7 @@ class NcmUsbBridge internal constructor(
                         lastBulkOutSuccessNs = System.nanoTime()
                         ncmWriteCompletedChunks++
                         ncmWriteSuccessBytes += probed
+                        completedBytes += probed
                         return@writeUsbChunks probed
                     }
                     errno = if (probed < 0) -probed else 0
@@ -207,7 +211,7 @@ class NcmUsbBridge internal constructor(
             val elapsed = System.nanoTime() - perfStarted
             synchronized(perfLock) {
                 perfWriteCalls++
-                perfWriteBytes += block.size
+                perfWriteBytes += completedBytes
                 perfWriteNanos += elapsed
                 if (elapsed > perfWriteMaxNanos) perfWriteMaxNanos = elapsed
             }
@@ -236,7 +240,9 @@ class NcmUsbBridge internal constructor(
             // are dropped, and the user watches a frozen screen with no error. Android reports a NAK,
             // a timeout and a latched endpoint halt with the same failed result, and a halt stays
             // latched, so try to release one before counting this as a fault.
-            clearOutEndpointHalt()
+            val firstFailure = consecutiveWriteFailures == 0
+            if (firstFailure) writeFailureStartedNs = perfStarted
+            clearOutEndpointHalt(report = firstFailure)
             consecutiveWriteFailures += 1
             val failureLine = "ncm bulk-out failed $consecutiveWriteFailures/$MAX_CONSECUTIVE_WRITE_FAILURES " +
                 "while the data path was live: endpoint=0x${outEndpoint.address.toString(16)} " +
@@ -245,10 +251,10 @@ class NcmUsbBridge internal constructor(
                 "ncmCounts=enqueued=$ncmWriteEnqueuedFrames submitted=$ncmWriteSubmittedChunks " +
                 "completed=$ncmWriteCompletedChunks successBytes=$ncmWriteSuccessBytes"
             Log.i(IphoneCarPlayConfiguration.TAG, failureLine)
-            // Reports only carry the diagnostic channel; the probe lines below
-            // were logcat-only, so a report could never show the halt state
-            // they exist to capture (issue #137).
-            onDiagnostic(failureLine)
+            if (consecutiveWriteFailures == 1 || consecutiveWriteFailures == INTERFACE_RESET_AT_FAILURE ||
+                consecutiveWriteFailures == INTERFACE_RECLAIM_AT_FAILURE ||
+                consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES
+            ) onDiagnostic(failureLine)
             if (consecutiveWriteFailures == 1) {
                 // Issue #279: the framework transfer result carries no errno, so probe
                 // the endpoint status word instead — halt=1 means the device latched a
@@ -269,7 +275,8 @@ class NcmUsbBridge internal constructor(
             if (consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) {
                 // USBMUX tears its whole session down for the same class of failure.
                 throw failSession(
-                    "NCM write failed $consecutiveWriteFailures times while the data path was live",
+                    "NCM write failed $consecutiveWriteFailures times while the data path was live " +
+                        "after ${writeFailureDurationMs()}ms",
                 )
             }
             return@synchronized
@@ -278,6 +285,9 @@ class NcmUsbBridge internal constructor(
             // The phone holds a truncated NTB16 block, so this frame stream cannot be resumed in
             // place; record the failure so the read side stops alongside this writer.
             throw failSession("NCM write transferred $transferred of ${block.size} bytes")
+        }
+        if (consecutiveWriteFailures > 0) {
+            onDiagnostic("ncm bulk-out recovered after ${writeFailureDurationMs()}ms failures=$consecutiveWriteFailures")
         }
         consecutiveWriteFailures = 0
         interfaceResetAttempted = false
@@ -310,7 +320,7 @@ class NcmUsbBridge internal constructor(
                     break
                 }
                 if (closed) break
-                var failTheSession = false
+                var terminalFailureMs: Long? = null
                 synchronized(writeLock) {
                     if (closed || !inboundFrameSeen || writeInFlightSinceNs != 0L ||
                         consecutiveWriteFailures == 0
@@ -342,10 +352,14 @@ class NcmUsbBridge internal constructor(
                         interfaceReclaimAttempted = true
                         reclaimDataInterface()
                     }
-                    if (consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) failTheSession = true
+                    if (consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) {
+                        terminalFailureMs = writeFailureDurationMs()
+                    }
                 }
-                if (failTheSession) {
-                    onDiagnostic("ncm bulk-out stalled through the whole failure ladder; failing the session")
+                val failedAfterMs = terminalFailureMs
+                if (failedAfterMs != null) {
+                    onDiagnostic("ncm bulk-out stalled through the whole failure ladder after " +
+                        "${failedAfterMs}ms; failing the session")
                     failSession("NCM write stalled through the failure ladder while the data path was live")
                     markAborted()
                     runCatching { sharedConnection.frameworkConnection?.close() }
@@ -940,11 +954,15 @@ class NcmUsbBridge internal constructor(
         return error
     }
 
-    private fun clearOutEndpointHalt() {
+    private fun writeFailureDurationMs(): Long =
+        (System.nanoTime() - writeFailureStartedNs) / NANOS_PER_MILLISECOND
+
+    private fun clearOutEndpointHalt(report: Boolean = true) {
         val result = clearUsbEndpointHalt(sharedConnection, outEndpoint)
-        val line = "ncm bulk-out failed; clear-halt on endpoint 0x${outEndpoint.address.toString(16)} returned $result"
+        val line = "ncm bulk-out failed; clear-halt on endpoint 0x${outEndpoint.address.toString(16)} " +
+            "returned $result requestOk=${result == 0}"
         Log.i(IphoneCarPlayConfiguration.TAG, line)
-        onDiagnostic(line)
+        if (report) onDiagnostic(line)
     }
 
     /**

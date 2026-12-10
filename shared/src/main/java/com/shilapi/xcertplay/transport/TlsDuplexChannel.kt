@@ -307,7 +307,19 @@ class TlsDuplexChannel private constructor(
     private fun fail(error: Exception): IphoneUsbException {
         val mapped = when (error) {
             is IphoneUsbException -> error
-            else -> IphoneUsbException.Protocol("TLS channel failed (${error.javaClass.simpleName})")
+            else -> {
+                val recordFailure = generateSequence<Throwable>(error) { it.cause }.take(8).firstNotNullOfOrNull {
+                    val message = it.message.orEmpty().replace('_', ' ')
+                    when {
+                        message.contains("bad record mac", ignoreCase = true) ||
+                            message.contains("tag mismatch", ignoreCase = true) -> "bad-record-mac"
+                        message.contains("bad decrypt", ignoreCase = true) -> "record-decrypt-failed"
+                        else -> null
+                    }
+                }
+                val detail = recordFailure?.let { " recordError=$it" }.orEmpty()
+                IphoneUsbException.Protocol("TLS channel failed (${error.javaClass.simpleName})$detail")
+            }
         }
         val shouldClose = synchronized(stateLock) {
             if (failure == null) failure = mapped

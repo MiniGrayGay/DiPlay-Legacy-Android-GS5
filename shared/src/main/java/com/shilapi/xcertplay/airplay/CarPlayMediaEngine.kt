@@ -279,7 +279,10 @@ class CarPlayMediaEngine(
         session.logDebug("Audio stream stopped type=$type audioType=$audioType")
         sink.onAudioStopped(streamId)
 
-        val key = outputKey(session, stream) ?: return null
+        val key = outputKey(session, stream) ?: run {
+            session.logDebug("airplay audio setup rejected type=$type audioType=$audioType reason=no-output-material")
+            return null
+        }
         val format = AudioStreamCodec.fromFormatBits(
             (stream["audioFormat"] as? Number)?.toLong() ?: 0L,
             type,
@@ -296,6 +299,10 @@ class CarPlayMediaEngine(
         val meta = AudioMeta(type, format, connectionId, latencyMs)
         val microphone = microphoneConfig(session, type, stream, format)
         if (microphone != null) pendingMicrophone[streamKey] = microphone
+        if (audioType == "telephony") {
+            session.logDebug("airplay telephony transport microphoneConfigured=${microphone != null} " +
+                "microphoneEnabled=$microphoneEnabled awaitingDownlink=true")
+        }
 
         val capture = audioCaptureDirectory?.let { AudioPacketCapture(it, type) }
         if (capture != null) audioCaptures[streamKey] = capture

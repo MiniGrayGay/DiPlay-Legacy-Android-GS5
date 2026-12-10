@@ -23,6 +23,7 @@ internal class VideoStats(
     private var pacingDelayNanos = 0L
     private var lastDegenerateRecoveryNs = 0L
     private var lastRenderedNs = 0L
+    private var idleReported = false
     val lastArrivalMsAgo: Long get() = if (lastArrivalNs == 0L) -1L else (nanoTime() - lastArrivalNs) / 1_000_000
     val lastRenderedMsAgo: Long get() = if (lastRenderedNs == 0L) -1L else (nanoTime() - lastRenderedNs) / 1_000_000
 
@@ -40,6 +41,7 @@ internal class VideoStats(
         late = 0
         lastDegenerateRecoveryNs = 0L
         lastRenderedNs = 0L
+        idleReported = false
     }
 
     @Synchronized fun onReceived(size: Int) {
@@ -109,25 +111,25 @@ internal class VideoStats(
         val elapsedNs = now - windowStartNs
         if (elapsedNs < WINDOW_NS) return null
         val seconds = elapsedNs / 1e9
-        if (received == 0 && touchSamples == 0) {
-            if (lastArrivalNs != 0L) {
-                val rxAgoMs = (now - lastArrivalNs) / 1_000_000
-                val shownAgoMs = if (lastRenderedNs != 0L) (now - lastRenderedNs) / 1_000_000 else -1L
-                val line = "video stats$label idle rx=0.0fps shown=0.0fps lastRx=${rxAgoMs}ms ago lastShown=${shownAgoMs}ms ago"
-                Log.i(TAG, line)
-                windowStartNs = now
-                return line
-            }
+        if (received == 0 && rendered == 0 && touchSamples == 0 && recoveries == 0) {
             windowStartNs = now
-            return null
+            if (lastArrivalNs == 0L || idleReported) return null
+            idleReported = true
+            val rxAgoMs = (now - lastArrivalNs) / 1_000_000
+            val shownAgoMs = if (lastRenderedNs != 0L) (now - lastRenderedNs) / 1_000_000 else -1L
+            val line = "video stats$label idle rx=0.0fps shown=0.0fps lastRx=${rxAgoMs}ms ago lastShown=${shownAgoMs}ms ago"
+            Log.i(TAG, line)
+            return line
         }
+        val resumed = idleReported
+        idleReported = false
         val touchAvgMs = if (touchSamples == 0) -1 else touchLatencySumNs / touchSamples / 1_000_000
         val line = ("video stats$label rx=%.1ffps shown=%.1ffps maxGap=%dms kbps=%d recoveries=%d " +
             "touch2frame avg=%dms max=%dms n=%d touchSendMax=%dms").format(
             received / seconds, rendered / seconds, maxArrivalGapNs / 1_000_000,
             (bytes * 8 / 1000 / seconds).toLong(), recoveries,
             touchAvgMs, maxTouchLatencyNs / 1_000_000, touchSamples, TouchLatencyProbe.maxSendNs / 1_000_000,
-        ) + decodeSummary()
+        ) + decodeSummary() + if (resumed) " resumed=true" else ""
         TouchLatencyProbe.maxSendNs = 0
         Log.i(TAG, line)
         windowStartNs = now

@@ -7,6 +7,11 @@ import java.nio.file.Files
 class DiagnosticRedactorTest {
     @Test fun additionalTroubleshootingMetadataSurvivesSavedReportWithoutPayloads() {
         val lines = listOf(
+            "airplay /info audio telephony=[type=100 out=0x70004154 in=0x4154]",
+            "airplay SETUP audio cseq=8 type=100 audioType=telephony input=true format=0x100 peerDataPort=62662 accepted=true dataPort=7001 controlPort=7002",
+            "IAP2 RX [wired] FAILED: TLS channel failed (SSLProtocolException) recordError=bad-record-mac",
+            "NCM_PERF windowMs=5000 rxKbps=1 txKbps=0 rxTransfers=2 txCalls=1 txDropped=0 rxDropped=0 pbufFail=0 errMem=0",
+            "Stock maps: mode=off com.tencent.wecarnavi=default com.autonavi.amapauto=disabled disabledByDiPlay=[] running=[com.tencent.wecarnavi]",
             "wireless startup elapsedMs=10000 authenticated=true wifiConfigs=2 startRequests=1 tcpAccepted=0 sessionActive=false waitingFor=WiFi_discovery_or_AirPlay_TCP startRequestAgeMs=9000 firstTcpAfterStartMs=none",
             "receiveCounters windowMs=10000 udpScope=device ifaceRx=sampled ifaceRxPacketsDelta=400 ifaceRxBytesDelta=8000 ifaceRxDroppedDelta=2 ifaceRxErrorsDelta=0 ifaceRxMissedErrorsDelta=1 udp4=sampled udp4InDatagramsDelta=390 udp4InErrorsDelta=2 udp4RcvbufErrorsDelta=1 udp4InCsumErrorsDelta=1 udp6=unavailable failureClass=FileNotFoundException",
             "Audio: renderer failed api=30 audioType=default codec=OPUS stage=decoder-configure error=IllegalArgumentException causes=IllegalArgumentException at=android.media.MediaCodec.configure:100",

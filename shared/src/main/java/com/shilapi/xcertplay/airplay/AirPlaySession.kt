@@ -630,7 +630,12 @@ class AirPlaySession(
                     "airplay /info videoInCar=${config.videoInCar} " +
                         "videoPlaybackAllowed=${if (config.videoInCar) VideoInCar.allowed else "not-offered"}",
                 )
-                debugLog("airplay /info displays=${info["displays"]}")
+                val audio = (info["audioFormats"] as? List<*>).orEmpty().mapNotNull(::asMap)
+                val telephony = audio.filter { it["audioType"] == "telephony" }.joinToString(",") { entry ->
+                    "type=${entry["type"]} out=${audioMask(entry["audioOutputFormats"])} " +
+                        "in=${audioMask(entry["audioInputFormats"])}"
+                }
+                debugLog("airplay /info audio telephony=[$telephony]")
                 RtspMessage.Response(
                     headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE),
                     body = BplistCodec.encode(info),
@@ -688,11 +693,10 @@ class AirPlaySession(
             Log.e(TAG, "airplay SETUP plist decode failed body=${request.body.size}", error)
             return RtspMessage.Response(status = 400)
         }
-        debugLog("airplay SETUP keys=${dict.keys.sorted()}")
         val streams = dict["streams"] as? List<*>
         if (streams != null) {
-            val responseStreams = handleStreams(streams)
-            debugLog("airplay SETUP response streams=$responseStreams")
+            val cseq = request.headers["cseq"]?.toLongOrNull()?.toString() ?: "-"
+            val responseStreams = handleStreams(streams, cseq)
             val requestedTypes = streams.mapNotNull { asMap(it)?.get("type")?.let(::long)?.toInt() }
             if (requestedTypes.any { it == STREAM_TYPE_MAIN_SCREEN || it == STREAM_TYPE_ALT_SCREEN } &&
                 requestedTypes.none { it == STREAM_TYPE_MAIN_AUDIO || it == STREAM_TYPE_ALT_AUDIO ||
@@ -734,16 +738,15 @@ class AirPlaySession(
         )
     }
 
-    private fun handleStreams(streams: List<*>): List<Any?> {
+    private fun handleStreams(streams: List<*>, cseq: String): List<Any?> {
         val result = arrayListOf<Any?>()
         for (entry in streams) {
             val stream = asMap(entry) ?: continue
             val type = long(stream["type"])?.toInt() ?: continue
-            debugLog("airplay SETUP stream type=$type payload=$stream")
             when (type) {
                 STREAM_TYPE_MAIN_SCREEN, STREAM_TYPE_ALT_SCREEN -> {
                     val port = media.onScreen(this, type, stream)
-                    debugLog("airplay screen stream type=$type dataPort=${port ?: "rejected"}")
+                    debugLog("airplay SETUP screen cseq=$cseq type=$type dataPort=${port ?: "rejected"}")
                     if (port != null) {
                         activeStreams.add(type)
                         if (type == STREAM_TYPE_ALT_SCREEN) beginClusterContent()
@@ -753,9 +756,19 @@ class AirPlaySession(
                     }
                 }
                 STREAM_TYPE_MAIN_AUDIO, STREAM_TYPE_ALT_AUDIO, STREAM_TYPE_MAIN_HIGH_AUDIO -> {
+                    val audioType = string(stream["audioType"]).take(32)
+                        .takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '-' } } ?: "unspecified"
+                    val input = when (val flag = stream["input"]) {
+                        is Boolean -> flag.toString()
+                        is Number -> flag.toLong().toString()
+                        else -> "unspecified"
+                    }
                     val streamResponse = media.onAudio(this, type, stream)
                     debugLog(
-                        "airplay audio stream type=$type accepted=${streamResponse != null} " +
+                        "airplay SETUP audio cseq=$cseq type=$type audioType=$audioType input=$input " +
+                            "format=${audioMask(stream["audioFormat"])} " +
+                            "peerDataPort=${long(stream["dataPort"]) ?: "none"} " +
+                            "accepted=${streamResponse != null} " +
                             "dataPort=${streamResponse?.get("dataPort") ?: "none"} " +
                             "controlPort=${streamResponse?.get("controlPort") ?: "none"}",
                     )
@@ -1160,3 +1173,6 @@ private fun asMap(value: Any?): Map<String, Any?>? {
 private fun string(value: Any?): String = value as? String ?: ""
 
 private fun long(value: Any?): Long? = (value as? Number)?.toLong()
+
+private fun audioMask(value: Any?): String =
+    long(value)?.let { "0x${java.lang.Long.toHexString(it)}" } ?: "none"

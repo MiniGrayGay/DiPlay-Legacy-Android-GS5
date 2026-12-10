@@ -132,7 +132,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var startupAutomationReady = false
     private var startupPrerequisitesRequested = false
     private var startupResumed = false
-    private val secondScreen by lazy { CarPlaySecondScreen(this, ::dismissClusterPresentation) }
+    private val secondScreen by lazy { CarPlaySecondScreen(this) { dismissClusterPresentation("second-screen mirror") } }
     private val guangqiClusterReady by lazy { GuangqiCluster.ReadyReporter(this, ::appendLog) }
     private val startupOverlayPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -1350,11 +1350,11 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun ensureClusterPresentation() {
         // The full main-stream mirror owns the second screen while it is showing.
         if (secondScreen.active) {
-            dismissClusterPresentation()
+            dismissClusterPresentation("second-screen mirror")
             return
         }
         if (!AirPlayPersistence.loadClusterMapEnabled(this)) {
-            dismissClusterPresentation()
+            dismissClusterPresentation("cluster map disabled")
             return
         }
         if (clusterPresentation != null) return
@@ -1419,6 +1419,8 @@ class CarPlayHostActivity : ComponentActivity() {
         presentation.setOnDismissListener {
             if (guangqi) ClusterMapPresentation.forgetGuangqi(presentation)
             if (clusterPresentation !== presentation) return@setOnDismissListener
+            appendLog("Cluster map: system dismissed presentation display=${presentation.display.displayId} " +
+                "displayValid=${presentation.display.isValid} surfaceValid=${clusterSurface?.isValid == true}")
             clusterPresentation = null
             updateClusterMapShown()
             scheduleClusterRebuild()
@@ -1458,7 +1460,7 @@ class CarPlayHostActivity : ComponentActivity() {
      * @param retain true when the Activity is being destroyed but the cluster should keep showing
      *   (Guangqi: the process stays alive, the Presentation outlives the Activity).
      */
-    private fun dismissClusterPresentation(retain: Boolean = false) {
+    private fun dismissClusterPresentation(reason: String, retain: Boolean = false) {
         val guangqiRetained = retain && GuangqiCluster.present(this) && clusterPresentation != null
         val presentations = listOfNotNull(clusterPresentation)
         clusterPresentation = null
@@ -1469,6 +1471,7 @@ class CarPlayHostActivity : ComponentActivity() {
             // Clear only the decoder surface binding so the Activity can be GC'd.
             presentations.forEach { it.rebindSurfaceCallback {} }
         } else {
+            if (presentations.isNotEmpty()) appendLog("Cluster map: application dismissed presentation reason=$reason")
             presentations.forEach { runCatching { it.dismiss() } }
             if (GuangqiCluster.present(this)) ClusterMapPresentation.releaseGuangqi()
         }
@@ -1818,7 +1821,7 @@ class CarPlayHostActivity : ComponentActivity() {
             MapMirrors.setStreamActive(false)
         }
         if (MapMirrors.onChanged === mirrorsChanged) MapMirrors.onChanged = null
-        dismissClusterPresentation(retain = CarPlayBackgroundSession.hasSession())
+        dismissClusterPresentation("activity destroyed", retain = CarPlayBackgroundSession.hasSession())
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)
         mainHandler.removeCallbacks(pollConfiguration)
@@ -4659,8 +4662,6 @@ class CarPlayHostActivity : ComponentActivity() {
             }
             appendLog("Screen stream state: type=$type active=$active generation=$generation")
             if (type == SCREEN_TYPE_ALT) {
-                Log.i(ClusterMapPresentation.TAG, "cluster stream active=$active")
-                appendLog("Cluster map: stream active=$active")
                 clusterPresentation?.setStreamActive(active)
                 MapMirrors.setStreamActive(active)
                 if (active) refreshGuangqiClusterReady("cluster stream started") else syncGuangqiClusterReady()

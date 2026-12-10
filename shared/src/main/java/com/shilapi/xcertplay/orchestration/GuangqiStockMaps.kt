@@ -57,8 +57,11 @@ object GuangqiStockMaps {
     /** A CarPlay session started; [log] is its diagnostic log. */
     fun sessionStarted(context: Context, log: (String) -> Unit) {
         val app = context.applicationContext
-        if (mode(app) == Mode.OFF && disabledByDiplay(app).isEmpty()) return
-        worker.execute { apply(app, mode(app), log) }
+        worker.execute {
+            apply(app, mode(app), log)
+            val runningMaps = PACKAGES.filter { running(app, it) }
+            report(log, "Stock maps: ${describe(app)} running=$runningMaps")
+        }
     }
 
     /** One line for the diagnostic report: the choice and each stock map's state. */
