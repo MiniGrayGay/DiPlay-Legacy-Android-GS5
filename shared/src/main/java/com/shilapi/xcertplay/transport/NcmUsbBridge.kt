@@ -251,7 +251,8 @@ class NcmUsbBridge internal constructor(
                 "requested=${block.size} transferred=$transferred errno=${errnoLabel(errno)} " +
                 "elapsedMs=${failedAfterNanos / NANOS_PER_MILLISECOND} timeoutMs=$timeoutMillis " +
                 "ncmCounts=enqueued=$ncmWriteEnqueuedFrames submitted=$ncmWriteSubmittedChunks " +
-                "completed=$ncmWriteCompletedChunks successBytes=$ncmWriteSuccessBytes"
+                "completed=$ncmWriteCompletedChunks successBytes=$ncmWriteSuccessBytes " +
+                "inAgoMs=$bulkInSuccessAgoMs"
             Log.i(IphoneCarPlayConfiguration.TAG, failureLine)
             if (BulkOutFailurePolicy.report(consecutiveWriteFailures, giveUp)) onDiagnostic(failureLine)
             if (consecutiveWriteFailures == 1) {
@@ -998,7 +999,7 @@ class NcmUsbBridge internal constructor(
     private fun resetDataInterface() {
         val usbInterface = dataInterface
         if (usbInterface == null) {
-            Log.i(IphoneCarPlayConfiguration.TAG, "ncm bulk-out recovery: no data interface recorded; skipping reset")
+            reportRecovery("ncm bulk-out recovery: no data interface recorded; skipping reset")
             return
         }
         val result = runCatching { LegacyUsbHostCompat.select(sharedConnection, usbInterface) }.getOrNull()
@@ -1006,13 +1007,18 @@ class NcmUsbBridge internal constructor(
         // setting the interface is already on: ok=true then proves the call was accepted, not
         // that the phone rebuilt its data pipes.
         val targetAlternate = runCatching { IphoneCarPlayConfiguration.alternateSetting(usbInterface) }.getOrNull()
-        Log.i(
-            IphoneCarPlayConfiguration.TAG,
+        reportRecovery(
             "ncm bulk-out recovery: re-selected data interface ${usbInterface.id} " +
                 "targetAlt=${targetAlternate ?: "unknown"} " +
                 "ok=${result?.selected} errno=${result?.errno ?: "none"}; endpoint status: ${probeOutEndpointStatus()}",
         )
         clearOutEndpointHalt()
+    }
+
+    /** Issue #12: recovery steps used to reach logcat only, so a report could not show they ran. */
+    private fun reportRecovery(line: String) {
+        Log.i(IphoneCarPlayConfiguration.TAG, line)
+        runCatching { onDiagnostic(line) }
     }
 
     /**
@@ -1033,7 +1039,7 @@ class NcmUsbBridge internal constructor(
     private fun reclaimDataInterface() {
         val usbInterface = dataInterface
         if (usbInterface == null) {
-            Log.i(IphoneCarPlayConfiguration.TAG, "ncm bulk-out recovery: no data interface recorded; skipping re-claim")
+            reportRecovery("ncm bulk-out recovery: no data interface recorded; skipping re-claim")
             return
         }
         val released = runCatching { sharedConnection.releaseInterface(usbInterface) }.getOrDefault(false)
