@@ -3092,6 +3092,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun adoptBackgroundSession(): Boolean {
+        if (isDestroyed) return false
         val snapshot = CarPlayBackgroundSession.snapshot() ?: return false
         if (snapshot.controller.isClosed()) {
             CarPlayBackgroundSession.clear(snapshot.controller)
@@ -3850,6 +3851,8 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun maybeStartCarPlay() {
+        // A delayed start can outlive this activity; a destroyed one must not adopt the session.
+        if (isDestroyed) return
         if (shuttingDown.get() || !startupAutomationReady ||
             (startupAutomation != null && !startupPrerequisitesRequested)) return
         if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) {
@@ -4037,6 +4040,7 @@ class CarPlayHostActivity : ComponentActivity() {
         mainHandler.postDelayed(
             {
                 reconnectScheduled = false
+                if (isDestroyed) return@postDelayed
                 if (menuOpen && generation == restartGeneration) recoveryPendingAfterMenu = true
                 if (
                     shuttingDown.get() ||
@@ -4080,7 +4084,7 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog("wireless startup budget exhausted; slow retry armed in ${SLOW_RETRY_AFTER_EXHAUSTED_MILLIS}ms generation=$generation")
         mainHandler.postDelayed(
             {
-                if (!CarPlayBackgroundSession.isOwner(this) || shuttingDown.get() ||
+                if (isDestroyed || !CarPlayBackgroundSession.isOwner(this) || shuttingDown.get() ||
                     generation != restartGeneration || handshakeResetInProgress
                 ) {
                     return@postDelayed
@@ -4102,6 +4106,9 @@ class CarPlayHostActivity : ComponentActivity() {
 
     /** Full-stack fallback when an AirPlay-only reconnect is unavailable. */
     private fun restartCarPlay(reason: String) {
+        // A destroyed activity can still be the owner until the next one adopts the session; its
+        // queued reconnects must not rebuild the stack on views that are gone.
+        if (isDestroyed) return
         if (!CarPlayBackgroundSession.isOwner(this)) return
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress) return
         // Issue #359: the stop is a hard gate for this connection episode.
