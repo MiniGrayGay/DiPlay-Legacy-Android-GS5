@@ -3416,6 +3416,8 @@ private class AudioRenderer(
             "decoderDroppedTotal=$inputDropped outputBuffersTotal=$outputBuffers rebuffers=$rebufferCount ended=$force"
         Log.i(STATS_TAG, line)
         report(line)
+        // Process-wide, at most every 30 s whichever renderer gets here first (todo item 16).
+        MemoryStats.lineIfDue(now)?.let { memoryLine -> runCatching { report(memoryLine) } }
         callTrim?.droppedMillis?.takeIf { it != callTrimReportedMillis }?.let { total ->
             report("Audio: call playback trimmed ms=${total - callTrimReportedMillis} totalMs=$total")
             callTrimReportedMillis = total
