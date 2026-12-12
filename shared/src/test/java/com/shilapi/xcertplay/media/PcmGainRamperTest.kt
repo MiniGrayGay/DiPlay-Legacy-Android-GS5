@@ -85,6 +85,47 @@ class PcmGainRamperTest {
     }
 
     @Test
+    fun boostedPeaksBendBelowFullScaleInsteadOfClipping() {
+        val ramper = PcmGainRamper(initialVolumePercent = 150)
+        val loud = constantStereoPcm(16, 30_000)
+        ramper.processPcm16(loud, 0, loud.size, sampleRate = 48_000, channels = 2)
+        val out = readSample(loud, 0).toInt()
+        // Hard clipping would give 32767; the limiter keeps it above the knee and below full scale.
+        assertTrue("got $out", out > PcmGainRamper.LIMIT_KNEE && out < 32_767)
+
+        val negative = constantStereoPcm(16, (-30_000).toShort())
+        PcmGainRamper(initialVolumePercent = 150).processPcm16(negative, 0, negative.size, 48_000, 2)
+        assertEquals(-out, readSample(negative, 0).toInt())
+    }
+
+    @Test
+    fun boostedQuietSamplesAreScaledExactly() {
+        val ramper = PcmGainRamper(initialVolumePercent = 150)
+        val buf = constantStereoPcm(16, 10_000)
+        ramper.processPcm16(buf, 0, buf.size, sampleRate = 48_000, channels = 2)
+        assertEquals(15_000, readSample(buf, 0).toInt())
+    }
+
+    @Test
+    fun theLimiterIsSmoothAndMonotonic() {
+        var previous = PcmGainRamper.clampScaled(PcmGainRamper.LIMIT_KNEE, boosted = true)
+        assertEquals(PcmGainRamper.LIMIT_KNEE, previous)
+        for (scaled in PcmGainRamper.LIMIT_KNEE + 1..60_000 step 7) {
+            val next = PcmGainRamper.clampScaled(scaled, boosted = true)
+            assertTrue(next >= previous && next < 32_767)
+            assertTrue("jump at $scaled", next - previous <= 7)
+            previous = next
+        }
+    }
+
+    @Test
+    fun atOrBelowUnityTheOutputIsTheOldHardClamp() {
+        assertEquals(32_767, PcmGainRamper.clampScaled(40_000, boosted = false))
+        assertEquals(-32_768, PcmGainRamper.clampScaled(-40_000, boosted = false))
+        assertEquals(30_000, PcmGainRamper.clampScaled(30_000, boosted = false))
+    }
+
+    @Test
     fun resolveVolumePercentMapsAllFourChannelsIncludingType101Default() {
         fun fmt(type: Int, audioType: String) = AudioFormat(
             codec = AudioCodecKind.LPCM,

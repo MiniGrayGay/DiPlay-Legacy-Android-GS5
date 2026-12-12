@@ -99,11 +99,12 @@ class PcmGainRamper(
                 Arrays.fill(data, offset, offset + length, 0.toByte())
                 return
             }
+            val boosted = gain > 1.0 + EPSILON
             val end = offset + frameCount * frameBytes
             var i = offset
             while (i < end) {
                 val sample = (data[i].toInt() and 0xff) or (data[i + 1].toInt() shl 8)
-                val scaled = (sample * gain).toInt().coerceIn(-32768, 32767)
+                val scaled = clampScaled((sample * gain).toInt(), boosted)
                 data[i] = (scaled and 0xff).toByte()
                 data[i + 1] = ((scaled shr 8) and 0xff).toByte()
                 i += 2
@@ -121,9 +122,10 @@ class PcmGainRamper(
                     gain = target
                 }
             }
+            val boosted = gain > 1.0 + EPSILON
             for (c in 0 until safeChannels) {
                 val sample = (data[pos].toInt() and 0xff) or (data[pos + 1].toInt() shl 8)
-                val scaled = (sample * gain).toInt().coerceIn(-32768, 32767)
+                val scaled = clampScaled((sample * gain).toInt(), boosted)
                 data[pos] = (scaled and 0xff).toByte()
                 data[pos + 1] = ((scaled shr 8) and 0xff).toByte()
                 pos += 2
@@ -141,6 +143,25 @@ class PcmGainRamper(
     }
 
     companion object {
+        /**
+         * Volumes above 100% used to square off every peak at full scale. When boosting, samples
+         * past [LIMIT_KNEE] bend smoothly toward full scale instead (slope 1 at the knee, never
+         * reaching 32767), so a loud prompt at 150% is compressed rather than hard-clipped.
+         * At 100% or below nothing passes the knee that was not already in the source, and the
+         * output is unchanged.
+         */
+        internal fun clampScaled(scaled: Int, boosted: Boolean): Int {
+            if (!boosted) return scaled.coerceIn(-32768, 32767)
+            val magnitude = if (scaled < 0) -scaled else scaled
+            if (magnitude <= LIMIT_KNEE) return scaled
+            val over = (magnitude - LIMIT_KNEE).toLong()
+            val limited = LIMIT_KNEE + (over * LIMIT_RANGE / (over + LIMIT_RANGE)).toInt()
+            return if (scaled < 0) -limited else limited
+        }
+
+        /** About 75% of full scale: where boosted samples start to bend. */
+        internal const val LIMIT_KNEE = 24_576
+        private const val LIMIT_RANGE = 32_767 - LIMIT_KNEE
         const val MIN_VOLUME_PERCENT = 0
         const val MAX_VOLUME_PERCENT = 150
         const val DEFAULT_SLIDER_RAMP_MS = 30
