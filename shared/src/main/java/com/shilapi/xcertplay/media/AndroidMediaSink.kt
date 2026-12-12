@@ -1241,6 +1241,13 @@ class AndroidMediaSink(
         navigationPercent = currentNavigationVolumePercent,
         callPercent = currentCallVolumePercent,
         siriPercent = currentSiriVolumePercent,
+        mode = if (advancedAudioChannelMapping) {
+            AudioChannelMappingMode.AUTOMOTIVE_BUS
+        } else {
+            AudioChannelMappingMode.MOBILE_COMPATIBLE
+        },
+        navigationStreamType = navigationStreamType,
+        telephonyDownlinkViaMusic = telephonyDownlinkViaMusic,
     )
 
     /** Updates per-stream PCM gains immediately for all active audio renderers without reconnecting. */
@@ -1265,21 +1272,37 @@ class AndroidMediaSink(
         internal const val SIRI_AUDIO_TYPE = "speechrecognition"
         private val activeInstances = java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<AndroidMediaSink>>()
 
+        /**
+         * Picks the volume slider for a stream from the channel it is actually routed to, so a
+         * stream never plays on the navigation output at the media volume or at a fixed 100%.
+         * "default" with any payload type and "compatibility" used to get 100% while the mapper
+         * sent them to navigation (or, on the automotive bus, compatibility to media).
+         * An explicit "assistant" stream keeps the Siri volume wherever it is routed.
+         */
         internal fun resolveVolumePercent(
             format: AudioFormat,
             mediaPercent: Int,
             navigationPercent: Int,
             callPercent: Int,
             siriPercent: Int,
-        ): Int = when {
-            format.audioType.equals("media", ignoreCase = true) -> mediaPercent
-            format.audioType.equals(TELEPHONY_AUDIO_TYPE, ignoreCase = true) -> callPercent
-            format.audioType.equals("speechrecognition", ignoreCase = true) ||
-                format.audioType.equals("assistant", ignoreCase = true) -> siriPercent
-            format.audioType.equals("navigation", ignoreCase = true) ||
-                format.audioType.equals("alert", ignoreCase = true) ||
-                (format.payloadType == 101 && format.audioType.equals("default", ignoreCase = true)) -> navigationPercent
-            else -> 100
+            mode: AudioChannelMappingMode = AudioChannelMappingMode.MOBILE_COMPATIBLE,
+            navigationStreamType: Int = AudioChannelMapper.DEFAULT_NAVIGATION_STREAM_TYPE,
+            telephonyDownlinkViaMusic: Boolean = false,
+        ): Int {
+            if (format.audioType.equals("assistant", ignoreCase = true)) return siriPercent
+            val channel = AudioChannelMapper.map(
+                audioType = format.audioType,
+                payloadType = format.payloadType,
+                mode = mode,
+                navigationStreamType = navigationStreamType,
+                telephonyDownlinkViaMusic = telephonyDownlinkViaMusic,
+            ).channel
+            return when (channel) {
+                AudioChannel.MEDIA -> mediaPercent
+                AudioChannel.PHONE -> callPercent
+                AudioChannel.ASSISTANT -> siriPercent
+                AudioChannel.NAVIGATION -> navigationPercent
+            }
         }
 
         private fun registerActiveSink(sink: AndroidMediaSink) {

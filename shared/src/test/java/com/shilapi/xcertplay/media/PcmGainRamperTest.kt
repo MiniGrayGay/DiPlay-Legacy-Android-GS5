@@ -141,4 +141,27 @@ class PcmGainRamperTest {
         assertEquals(110, AndroidMediaSink.resolveVolumePercent(fmt(100, "speechRecognition"), 70, 80, 90, 110))
         assertEquals(110, AndroidMediaSink.resolveVolumePercent(fmt(100, "assistant"), 70, 80, 90, 110))
     }
+
+    @Test
+    fun volumeFollowsTheChannelTheStreamIsRoutedTo() {
+        fun fmt(type: Int, audioType: String) = AudioFormat(
+            codec = AudioCodecKind.LPCM,
+            sampleRate = 48_000,
+            channels = 2,
+            payloadType = type,
+            audioType = audioType,
+        )
+        val automotive = AudioChannelMappingMode.AUTOMOTIVE_BUS
+        // "default" on another payload type is still routed to navigation; it used to play at 100%.
+        assertEquals(80, AndroidMediaSink.resolveVolumePercent(fmt(100, "default"), 70, 80, 90, 110))
+        // "compatibility" goes to navigation on the mobile mapping and to media on the automotive bus.
+        assertEquals(80, AndroidMediaSink.resolveVolumePercent(fmt(100, "compatibility"), 70, 80, 90, 110))
+        assertEquals(70, AndroidMediaSink.resolveVolumePercent(fmt(100, "compatibility"), 70, 80, 90, 110, automotive))
+        // Unknown types follow the payload type: main high audio is media, the rest navigation.
+        assertEquals(70, AndroidMediaSink.resolveVolumePercent(fmt(102, "other"), 70, 80, 90, 110))
+        assertEquals(80, AndroidMediaSink.resolveVolumePercent(fmt(100, "other"), 70, 80, 90, 110))
+        // A call downlink played on the music stream still uses the call volume.
+        assertEquals(90, AndroidMediaSink.resolveVolumePercent(fmt(100, "telephony"), 70, 80, 90, 110,
+            telephonyDownlinkViaMusic = true))
+    }
 }
