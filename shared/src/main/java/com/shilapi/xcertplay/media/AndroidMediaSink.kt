@@ -2267,6 +2267,8 @@ private class AudioRenderer(
     fun updateVolumePercent(percent: Int) = gainRamper.setUserVolumePercent(percent)
 
     private val pcmChannels = if (format.channels >= 2) 2 else 1
+    // RTP timestamps can tick slower than the decode rate (Opus calls at 16/24 kHz).
+    private val rtpClockRate = RtpClock.rate(format.rtpClockRate, format.sampleRate)
     private val voiceFilter = if (voiceFilter && format.sampleRate > 0) VoiceFilter(format.sampleRate, pcmChannels) else null
 
     // Keep absent framework types out of Dalvik's erased lambda/field casts on KitKat.
@@ -2385,11 +2387,11 @@ private class AudioRenderer(
         // it spans more than MAX_SYNC_BACKLOG_MS. Short bursts after a Wi-Fi
         // gap stay under the budget and are still kept whole.
         var trimmedBacklog = false
-        if (format.sampleRate > 0) {
+        if (rtpClockRate > 0) {
             var guard = 0
             while (guard++ < MAX_QUEUED_PACKETS) {
                 val head = queue.peek() ?: break
-                val backlogMs = (sample - head.sample).toLong() * 1_000L / format.sampleRate
+                val backlogMs = RtpClock.spanMillis(head.sample, sample, rtpClockRate)
                 if (backlogMs <= MAX_SYNC_BACKLOG_MS) break
                 if (queue.poll() == null) break
                 packetsDropped.incrementAndGet()
@@ -2420,7 +2422,7 @@ private class AudioRenderer(
     private fun run() {
         try {
             runCatching { report("Audio: starting api=${Build.VERSION.SDK_INT} " +
-                "audioType=${format.audioType} codec=${format.codec} rate=${format.sampleRate} channels=${format.channels} " +
+                "audioType=${format.audioType} codec=${format.codec} rate=${format.sampleRate} rtpClock=$rtpClockRate channels=${format.channels} " +
                 "mapping=${if (advancedAudioChannelMapping) "automotive" else "mobile"} " +
                 "mediaChannel=$mediaChannel navigationChannel=$navigationChannel volume=$volumePercent% focus=$audioFocusEnabled") }
             when (format.codec) {
@@ -3065,8 +3067,7 @@ private class AudioRenderer(
         }
     }
 
-    private fun sampleTimestampUs(sample: Int): Long =
-        (sample.toLong() and 0xffff_ffffL) * 1_000_000L / format.sampleRate
+    private fun sampleTimestampUs(sample: Int): Long = RtpClock.timestampUs(sample, rtpClockRate)
 
     private fun feedCodec(payload: ByteArray, presentationTimeUs: Long) {
         val codec = codec ?: run {
