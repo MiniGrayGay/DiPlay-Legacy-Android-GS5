@@ -1,3 +1,13 @@
+# DiPlay 0.5.3.3 — 2026-12-12
+
+- Call downlink: a separate "switch to the communication audio mode during calls" setting, off by default on the Guangqi unit; the microphone fallback no longer rewrites the driver's setting; call playback trimming pauses while the output head is stalled; Opus call backlog and timestamps use the RTP clock.
+- Wired link: one bulk packet per synchronous USBMUX read (#13); NCM bulk-out gives up after about 3 s and sends clear-halt once per episode (#12).
+- Audio: soft limiting above 100% volume; per-stream volume follows the routed channel; a renderer without a usable AudioTrack stops and reports; session close and audio creation share one lock; dead duck-gain code removed.
+- Stability: reconnects scheduled by a destroyed CarPlay activity no longer run.
+- CI: pushes to dev run the full check, dev car builds stop on failing unit tests, debug builds fall back to the default key without a platform keystore.
+
+See [v0.5.3.3 release notes](docs/RELEASE-NOTES-0.5.3.3.md) for details. Versions 0.3.17 to 0.5.3.2 are not listed here; see the `docs/RELEASE-NOTES-*.md` files that exist for them (0.4.2, 0.4.5, 0.4.6, 0.5.0, 0.5.2) and the git history.
+
 # DiPlay 0.3.16 — 2026-11-04
 
 - Re-front via launcher activity and pin squeeze guard to baseline (#363): start DiPlayActivity with NEW_TASK to genuinely drop stubborn launcher dock bars, and check squeeze aspect against the established baseline to eliminate latched borders.

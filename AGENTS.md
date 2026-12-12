@@ -85,7 +85,7 @@ Do not add a new setting to Overview. Add it to its category. Then promote it to
 
 ## Guangqi head unit (GAEI AVNTG2A10)
 
-`main` targets one head unit: Guangqi GS5, GAEI AVNTG2A10, Freescale i.MX6 SABRESD, Android 4.4.2 (API 19), kernel 3.0.35. The app version line is 0.4.x. The install id is `com.shihab.diplay`; the code package is `com.shilapi.xcertplay`. Ship `armeabi-v7a` only (`mobile/build.gradle.kts`).
+`main` targets one head unit: Guangqi GS5, GAEI AVNTG2A10, Freescale i.MX6 SABRESD, Android 4.4.2 (API 19), kernel 3.0.35. The app version line is 0.5.x; `versionName` / `versionCode` in `mobile/build.gradle.kts` are the source of truth. The install id is `com.shihab.diplay`; the code package is `com.shilapi.xcertplay`. Ship `armeabi-v7a` only (`mobile/build.gradle.kts`).
 
 ### Platform identity
 
@@ -141,9 +141,10 @@ The wheel's call (137), hang-up (138), and long-press voice (57) keys never reac
 
 These are shared leftovers, not this unit's path. Do not wire them back up for the GS5:
 
-- BYD HUD, DiLink cluster layouts, `LocalAdb`, the USB-permission accessibility service, and `WheelKeyService`. This image has no `android.hardware.bydauto`, no accessibility settings, and adbd does not listen on TCP.
-- The in-app updater. A platform-signed APK will not match an upstream release signature.
-- Upstream notes under `docs/` that still describe BYD. The GS5 behavior is `GuangqiCluster`, `GuangqiAutoConnect`, `GuangqiCarlifeKeys`, `GuangqiNmeaLocationProvider`, and `GuangqiVehicleSpeedSource`.
+- DiLink-specific branches in shared code, such as the day/night configuration workaround and the fallback cluster in `CarPlayHostActivity`, and the experimental DiLink 3 call keys in `CarPlayMediaKeys`. This image has no `android.hardware.bydauto`, no accessibility settings, and adbd does not listen on TCP.
+- Upstream notes under `docs/` that still describe BYD or the upstream auto-updater (`BYD_NAVIGATION.md`, `AUTO_UPDATE.md`). A platform-signed APK will not match an upstream release signature, so the updater is not part of this line. The GS5 behavior is `GuangqiCluster`, `GuangqiAutoConnect`, `GuangqiCarlifeKeys`, `GuangqiNmeaLocationProvider`, and `GuangqiVehicleSpeedSource`.
+
+Already removed from this tree, so there is nothing to keep out: the BYD HUD and its services (`hud/NavigationOutputs.kt` is upstream's `BydNavigationOutputs` without them), `LocalAdb`, the USB-permission accessibility service, `WheelKeyService`, and the in-app updater code.
 
 ### On the car
 
