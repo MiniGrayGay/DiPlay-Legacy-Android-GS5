@@ -24,6 +24,7 @@ internal class CallPlaybackTrim {
     private var consecutiveDropMillis = 0L
     private var stalled = false
     private var stallPending = false
+    private var stallEndedPendingMillis = -1L
 
     /**
      * Whether to drop a packet of [packetMillis] whose loudest sample is [peak], with [waitingMillis]
@@ -31,6 +32,7 @@ internal class CallPlaybackTrim {
      */
     fun drop(waitingMillis: Long, packetMillis: Long, peak: Int, headFrames: Long, nowMillis: Long): Boolean {
         if (headFrames != lastHead) {
+            if (stalled) stallEndedPendingMillis = nowMillis - lastHeadAdvanceMillis
             lastHead = headFrames
             lastHeadAdvanceMillis = nowMillis
             stalled = false
@@ -60,6 +62,12 @@ internal class CallPlaybackTrim {
 
     /** True once for each stall, so the renderer can report it with its own state. */
     fun stallStarted(): Boolean = stallPending.also { stallPending = false }
+
+    /**
+     * Once for each reported stall, when the head moves again: how long it stood still, in ms.
+     * -1 otherwise. Without it a report shows that a call's output stopped, not whether it came back.
+     */
+    fun stallEndedAfterMillis(): Long = stallEndedPendingMillis.also { stallEndedPendingMillis = -1L }
 
     companion object {
         /** Calls were seen with arrival gaps of 100 ms, at worst 217. */

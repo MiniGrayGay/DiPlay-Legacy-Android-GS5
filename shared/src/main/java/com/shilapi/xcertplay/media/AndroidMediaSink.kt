@@ -3257,6 +3257,10 @@ private class AudioRenderer(
                     "streamType=${track.streamType} viaMusic=$telephonyDownlinkViaMusic " +
                     "mode=${audioFocusCoordinator.audioModeName()} stalls=${callTrim.stalls}; trimming paused")
             }
+            callTrim.stallEndedAfterMillis().takeIf { it >= 0L }?.let { stoodStillMs ->
+                report("Audio: call output consuming again afterMs=$stoodStillMs head=$played " +
+                    "mode=${audioFocusCoordinator.audioModeName()} stalls=${callTrim.stalls}")
+            }
             if (drop) return
         }
         voiceFilter?.process(data, offset, length)
@@ -3413,7 +3417,10 @@ private class AudioRenderer(
             "estimatedQueuedFrames=${queuedFrames ?: -1} writeErrors=$writeErrorsThisWindow " +
             "lastWriteError=${lastWriteErrorCode ?: "none"} zeroWrites=$zeroWritesThisWindow " +
             "partialWrites=$partialWritesThisWindow " +
-            "decoderDroppedTotal=$inputDropped outputBuffersTotal=$outputBuffers rebuffers=$rebufferCount ended=$force"
+            "decoderDroppedTotal=$inputDropped outputBuffersTotal=$outputBuffers rebuffers=$rebufferCount " +
+            // Calls only: a report can then tell whether the head unit was in call mode at the time.
+            (if (callTrim != null) "mode=${audioFocusCoordinator.audioModeName()} " else "") +
+            "ended=$force"
         Log.i(STATS_TAG, line)
         report(line)
         // Process-wide, at most every 30 s whichever renderer gets here first (todo item 16).

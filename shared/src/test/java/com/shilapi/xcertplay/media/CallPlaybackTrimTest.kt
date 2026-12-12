@@ -52,6 +52,18 @@ class CallPlaybackTrimTest {
         assertEquals(2, trim.stalls)
     }
 
+    @Test fun theEndOfAStallIsReportedOnceWithItsLength() {
+        assertTrue(next(400, peak = 9_000))
+        repeat(100) { next(400, peak = 9_000, advance = false) }
+        assertTrue(trim.stallStarted())
+        assertEquals(-1L, trim.stallEndedAfterMillis())
+        next(400, peak = 9_000)
+        assertEquals(707L, trim.stallEndedAfterMillis())
+        assertEquals(-1L, trim.stallEndedAfterMillis())
+        next(400, peak = 9_000)
+        assertEquals(-1L, trim.stallEndedAfterMillis())
+    }
+
     @Test fun aLongRunOfDropsLetsAPacketThrough() {
         var run = 0
         var longest = 0
