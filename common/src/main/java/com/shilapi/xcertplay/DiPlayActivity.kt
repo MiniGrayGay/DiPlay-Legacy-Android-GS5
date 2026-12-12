@@ -3743,6 +3743,9 @@ class DiPlayActivity : ComponentActivity() {
         appendLine("--- Recent own-app process exits (Android 11+) ---")
         appendLine(ProcessExitDiagnostics.report(appContext))
         appendLine()
+        appendLine("--- Dalvik GC (own process logcat at export) ---")
+        append(DalvikGcLog.report())
+        appendLine()
         val logFiles = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES
         for (name in logFiles) {
             val file = File(appContext.filesDir, "logs/$name")
