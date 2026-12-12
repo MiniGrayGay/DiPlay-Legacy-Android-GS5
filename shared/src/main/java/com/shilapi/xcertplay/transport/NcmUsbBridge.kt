@@ -240,21 +240,20 @@ class NcmUsbBridge internal constructor(
             // are dropped, and the user watches a frozen screen with no error. Android reports a NAK,
             // a timeout and a latched endpoint halt with the same failed result, and a halt stays
             // latched, so try to release one before counting this as a fault.
-            val firstFailure = consecutiveWriteFailures == 0
-            if (firstFailure) writeFailureStartedNs = perfStarted
-            clearOutEndpointHalt(report = firstFailure)
+            if (consecutiveWriteFailures == 0) writeFailureStartedNs = perfStarted
             consecutiveWriteFailures += 1
+            // Each clear-halt is a control transfer under the write lock; one per run is enough.
+            if (BulkOutFailurePolicy.clearHalt(consecutiveWriteFailures)) clearOutEndpointHalt(report = true)
+            val giveUp = BulkOutFailurePolicy.giveUp(consecutiveWriteFailures, writeFailureDurationMs())
             val failureLine = "ncm bulk-out failed $consecutiveWriteFailures/$MAX_CONSECUTIVE_WRITE_FAILURES " +
+                "afterMs=${writeFailureDurationMs()} " +
                 "while the data path was live: endpoint=0x${outEndpoint.address.toString(16)} " +
                 "requested=${block.size} transferred=$transferred errno=${errnoLabel(errno)} " +
                 "elapsedMs=${failedAfterNanos / NANOS_PER_MILLISECOND} timeoutMs=$timeoutMillis " +
                 "ncmCounts=enqueued=$ncmWriteEnqueuedFrames submitted=$ncmWriteSubmittedChunks " +
                 "completed=$ncmWriteCompletedChunks successBytes=$ncmWriteSuccessBytes"
             Log.i(IphoneCarPlayConfiguration.TAG, failureLine)
-            if (consecutiveWriteFailures == 1 || consecutiveWriteFailures == INTERFACE_RESET_AT_FAILURE ||
-                consecutiveWriteFailures == INTERFACE_RECLAIM_AT_FAILURE ||
-                consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES
-            ) onDiagnostic(failureLine)
+            if (BulkOutFailurePolicy.report(consecutiveWriteFailures, giveUp)) onDiagnostic(failureLine)
             if (consecutiveWriteFailures == 1) {
                 // Issue #279: the framework transfer result carries no errno, so probe
                 // the endpoint status word instead — halt=1 means the device latched a
@@ -272,7 +271,7 @@ class NcmUsbBridge internal constructor(
                 interfaceReclaimAttempted = true
                 reclaimDataInterface()
             }
-            if (consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) {
+            if (giveUp) {
                 // USBMUX tears its whole session down for the same class of failure.
                 throw failSession(
                     "NCM write failed $consecutiveWriteFailures times while the data path was live " +
@@ -352,7 +351,7 @@ class NcmUsbBridge internal constructor(
                         interfaceReclaimAttempted = true
                         reclaimDataInterface()
                     }
-                    if (consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) {
+                    if (BulkOutFailurePolicy.giveUp(consecutiveWriteFailures, writeFailureDurationMs())) {
                         terminalFailureMs = writeFailureDurationMs()
                     }
                 }
@@ -1184,16 +1183,16 @@ class NcmUsbBridge internal constructor(
         private const val STATUS_POLL_INTERVAL_MILLIS = 500L
         private const val MAX_QUEUED_FRAMES = 256
         private const val MAX_QUEUED_BYTES = 1 shl 20
-        private const val MAX_CONSECUTIVE_WRITE_FAILURES = 25
+        private const val MAX_CONSECUTIVE_WRITE_FAILURES = BulkOutFailurePolicy.MAX_FAILURES
         /** Issue #137: one send may legitimately run to its 2 s deadline; 10 s in flight means wedged. */
         private const val WRITE_WEDGE_NANOS = 10_000_000_000L
         /** Issue #305: completed-count frozen this long with failures pending counts as another failure. */
         private const val STALL_NANOS = 10_000_000_000L
         private const val WATCHDOG_POLL_MILLIS = 500L
         /** Issue #279: consecutive failures at which the one-shot interface reset runs. */
-        private const val INTERFACE_RESET_AT_FAILURE = 5
+        private const val INTERFACE_RESET_AT_FAILURE = BulkOutFailurePolicy.RESET_AT_FAILURE
         /** Issue #75: consecutive failures at which the one-shot interface re-claim runs. */
-        private const val INTERFACE_RECLAIM_AT_FAILURE = 12
+        private const val INTERFACE_RECLAIM_AT_FAILURE = BulkOutFailurePolicy.RECLAIM_AT_FAILURE
         private const val ENDPOINT_STATUS_TIMEOUT_MILLIS = 500
         private const val NANOS_PER_MILLISECOND = 1_000_000L
         /** A failure that used less than 90% of its timeout never waited on the phone. */
