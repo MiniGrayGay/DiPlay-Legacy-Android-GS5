@@ -1432,6 +1432,8 @@ private class VideoDecoder(
     private var failureReports = 0
     private val referenceChain = VideoReferenceChain()
     private var lastKeyFrameRequestNs = 0L
+    private var lastRecoveryLogNs = 0L
+    private var suppressedRecoveryLogs = 0
     private var consecutiveInputWithoutOutput = 0
     private var consecutiveDroppedWithoutKeyFrame = 0
     /** Issue #351: stale frames dropped while the pipeline is still rendering. */
@@ -2074,7 +2076,18 @@ private class VideoDecoder(
         // Issue #315: no recovery may resurrect the codec while it is
         // suspended for reverse; the delayed cold start owns the restart.
         if (reverseSuspended) return
-        Log.w(TAG, "Video recovery: $reason; waiting for keyframe")
+        // A recovery storm (issue #251) can fire many times a second: log at most one a second
+        // and count the rest into the next line. stats.onRecovery() still counts every one.
+        val recoveryNow = System.nanoTime()
+        val logRecovery = lastRecoveryLogNs == 0L || recoveryNow - lastRecoveryLogNs >= RECOVERY_LOG_INTERVAL_NS
+        val suppressedNote = if (suppressedRecoveryLogs > 0) " (+$suppressedRecoveryLogs not logged)" else ""
+        if (logRecovery) {
+            lastRecoveryLogNs = recoveryNow
+            suppressedRecoveryLogs = 0
+            Log.w(TAG, "Video recovery: $reason; waiting for keyframe$suppressedNote")
+        } else {
+            suppressedRecoveryLogs++
+        }
         // Issue #251: while a keyframe wait is already running, rebuilding the
         // decoder races the keyframe's arrival — the rebuild discards the
         // configured codec, an IDR that lands mid-rebuild is wasted, and the
@@ -2096,7 +2109,7 @@ private class VideoDecoder(
         keyframeWaitStartedNs = 0L
         lastOutputRenderedNs = System.nanoTime()
         stats.onRecovery()
-        report("recovery: $reason; waiting for keyframe")
+        if (logRecovery) report("recovery: $reason; waiting for keyframe$suppressedNote")
         // Recreate with codec-specific data: flush can discard CSD before the first output.
         if (rebuild) releaseDecoder()
         referenceChain.reset()
@@ -2235,6 +2248,8 @@ private class VideoDecoder(
         const val MIN_OUTPUT_STALL_NS = 1_500_000_000L
         /** Issue #216: a keyframe wait longer than this escalates to a full recovery. */
         const val KEYFRAME_WAIT_ESCALATION_NS = 5_000_000_000L
+        /** At most one recovery line per this window in logcat and the report. */
+        const val RECOVERY_LOG_INTERVAL_NS = 1_000_000_000L
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
     }
 }
@@ -2323,6 +2338,7 @@ private class AudioRenderer(
     private var shortOpusPackets = 0
     private var decoderUnavailablePackets = 0
     private var outputBuffers = 0
+    private var lastDecodedLogNs = 0L
     private var firstPcmLogged = false
     private var firstPcmWriteReported = false
     private val packetsReceived = AtomicInteger()
@@ -3176,7 +3192,9 @@ private class AudioRenderer(
                     val size = info.size
                     if (size > 0) {
                         outputBuffers++
-                        if (outputBuffers == 1 || outputBuffers % DECODED_BUFFER_LOG_INTERVAL == 0) {
+                        val logNow = System.nanoTime()
+                        if (outputBuffers == 1 || logNow - lastDecodedLogNs >= STATS_WINDOW_NS) {
+                            lastDecodedLogNs = logNow
                             Log.i(
                                 TAG,
                                 "audio decoder output codec=${format.codec} " +
@@ -3533,7 +3551,6 @@ private class AudioRenderer(
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
         const val STATS_TAG = "DiPlay-AudioStats"
         const val STATS_WINDOW_NS = 5_000_000_000L
-        const val DECODED_BUFFER_LOG_INTERVAL = 50
         // Issue #170: inputs before the degenerate-decoder check may fire (~5 s of AAC-LC).
         const val DEGENERATE_DECODER_MIN_INPUTS = 120
     }

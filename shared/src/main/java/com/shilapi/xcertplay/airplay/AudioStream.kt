@@ -95,6 +95,7 @@ class AudioStream(
     private fun runData(socket: DatagramSocket, listener: Listener) {
         val stats = StreamReceiveStats("audio type=$streamType", onDiagnostic)
         val buffer = ByteArray(DATAGRAM_BYTES)
+        var lastPacketLogNs = System.nanoTime()
         try {
             while (!closed.get()) {
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -163,7 +164,8 @@ class AudioStream(
                             "wireBytes=${wire.size} payloadBytes=${payload.size} " +
                             "payloadHead=${payload.copyOf(minOf(payload.size, 16)).toHexString()}",
                     )
-                } else if (decryptedNumber % PACKET_LOG_INTERVAL == 0) {
+                } else if (System.nanoTime() - lastPacketLogNs >= PACKET_LOG_INTERVAL_NS) {
+                    lastPacketLogNs = System.nanoTime()
                     android.util.Log.i(
                         TAG,
                         "audio stream type=$streamType decrypted=$decryptedNumber " +
@@ -214,7 +216,8 @@ class AudioStream(
         const val NONCE_LEN = 8
         const val TAIL_LEN = TAG_LEN + NONCE_LEN
         const val FIRST_PACKET_LOG_COUNT = 3
-        const val PACKET_LOG_INTERVAL = 100
+        /** The running decrypted count is logged at most this often (it was every 100 packets). */
+        const val PACKET_LOG_INTERVAL_NS = 5_000_000_000L
     }
 }
 
