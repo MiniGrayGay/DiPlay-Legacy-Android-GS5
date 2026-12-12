@@ -572,7 +572,7 @@
     <string name="settings_carplay_auto_disconnect_bt">Turn off Bluetooth auto-connect while CarPlay is connected (experimental)</string>
     <string name="settings_carplay_auto_disconnect_bt_description">While CarPlay is connected by cable or wirelessly, turns off the car\'s global Bluetooth auto-connect so the car does not page the phone again after the phone drops the call link. DiPlay also disconnects the phone from the car\'s Bluetooth, as the car\'s Bluetooth page does. The Bluetooth radio stays on. The previous switch position comes back when the session ends, or the next time DiPlay opens if the app exits abnormally. Has no effect while CarPlay audio over the car\'s Bluetooth is on. Applies at the next connection.</string>
     <string name="settings_telephony_downlink_via_music">Route the call downlink through the music stream (experimental)</string>
-    <string name="settings_telephony_downlink_via_music_description">Route the call downlink through the music stream instead of the telephony stream, while call mode and the microphone uplink stay unchanged. Use this only if the call downlink is silent on the telephony stream while media audio works. Applies at the next connection.</string>
+    <string name="settings_telephony_downlink_via_music_description">Route the call downlink through the music stream instead of the telephony stream, and skip switching to communication mode. Use this only if the call downlink is silent on the telephony stream while media audio works. Applies at the next connection.</string>
     <string name="settings_announcement_duck_media">Duck media for announcements (experimental)</string>
     <string name="settings_announcement_duck_media_description">While navigation, assistant or call audio is actually playing, lower the media volume inside DiPlay and restore it about a second after the announcement ends. It only affects sound that DiPlay itself plays, and it never changes the system volume. Applies at the next connection.</string>
     <string name="settings_dock_bar_refront">Bring task to front to dismiss the dock bar (experimental)</string>
@@ -625,4 +625,18 @@
     <string name="car_self_test_heard">I heard it</string>
     <string name="car_self_test_not_heard">I did not</string>
     <string name="car_self_test_summary">Done: %1$d passed, %2$d failed, %3$d unsure, %4$d skipped</string>
+    <string name="settings_call_volume">Call volume</string>
+    <string name="settings_siri_volume">Siri volume</string>
+    <string name="settings_audio_sample_rate">Audio sample rate</string>
+    <string name="settings_audio_sample_rate_48000">48 kHz (default)</string>
+    <string name="settings_audio_sample_rate_44100">44.1 kHz</string>
+    <string name="settings_audio_sample_rate_description">Sample rate requested for CarPlay music audio. Switch to 44.1 kHz if your head unit DAC crackles or drifts at 48 kHz. Applies at the next connection.</string>
+    <string name="settings_safe_area_insets">Safe area margins</string>
+    <string name="settings_safe_area_insets_default">Default (0 px)</string>
+    <string name="settings_safe_area_insets_description">Fine-tune top, bottom, left and right CarPlay safe-area margins in 2 px steps unless square corners or a square rotation canvas are in use. Applies at the next connection.</string>
+    <string name="settings_safe_area_top">Top margin</string>
+    <string name="settings_safe_area_bottom">Bottom margin</string>
+    <string name="settings_safe_area_left">Left margin</string>
+    <string name="settings_safe_area_right">Right margin</string>
+    <string name="settings_safe_area_reset">Reset to 0</string>
 </resources>

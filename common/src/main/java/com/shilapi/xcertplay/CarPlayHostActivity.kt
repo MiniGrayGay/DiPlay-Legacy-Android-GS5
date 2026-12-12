@@ -2594,10 +2594,15 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog("CarPlay size=${CarPlayUiScale.label(uiScalePercent)} canvas=${scaledDisplay.widthPixels}x${scaledDisplay.heightPixels}")
         val forceSquareCorners = AirPlayPersistence.loadForceSquareCorners(this)
         val display = scaledDisplay.copy(
-            safeArea = if (forceSquareCorners) null else AirPlaySafeArea.toInsets(
-                mapping = AirPlayPersistence.loadSafeAreaRect(this, size.width, size.height),
-                activityWidthPixels = size.width,
-                activityHeightPixels = size.height,
+            safeArea = if (forceSquareCorners) null else AirPlaySafeArea.applyCustomInsets(
+                base = AirPlaySafeArea.toInsets(
+                    mapping = AirPlayPersistence.loadSafeAreaRect(this, size.width, size.height),
+                    activityWidthPixels = size.width,
+                    activityHeightPixels = size.height,
+                    displayWidthPixels = scaledDisplay.widthPixels,
+                    displayHeightPixels = scaledDisplay.heightPixels,
+                ),
+                custom = AirPlayPersistence.loadCustomSafeAreaInsets(this),
                 displayWidthPixels = scaledDisplay.widthPixels,
                 displayHeightPixels = scaledDisplay.heightPixels,
             ),
@@ -2712,6 +2717,7 @@ class CarPlayHostActivity : ComponentActivity() {
             main = declared,
             cluster = clusterDisplayConfig(),
             rightHandDrive = rightHandDrive,
+            entertainmentSampleRate = AirPlayPersistence.loadAudioSampleRate(this),
             hevc = hevcEnabled,
             microphone = microphoneAvailable,
             microphoneOpus = com.shilapi.xcertplay.media.OpusEncoderSupport.isAvailable(),
@@ -2869,6 +2875,8 @@ class CarPlayHostActivity : ComponentActivity() {
             navigationChannel = AirPlayPersistence.loadNavigationAudioChannel(this),
             mediaVolumePercent = AirPlayPersistence.loadMediaVolumePercent(this),
             navigationVolumePercent = AirPlayPersistence.loadNavigationVolumePercent(this),
+            callVolumePercent = AirPlayPersistence.loadCallVolumePercent(this),
+            siriVolumePercent = AirPlayPersistence.loadSiriVolumePercent(this),
             context = this,
             navigationStreamType = navigationStreamType,
             onScreenStreamActiveChanged = { type, active ->

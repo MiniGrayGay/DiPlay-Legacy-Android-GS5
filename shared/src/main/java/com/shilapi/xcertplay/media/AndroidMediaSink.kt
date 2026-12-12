@@ -502,8 +502,10 @@ class AndroidMediaSink(
     private val mediaChannel: Int = 0,
     private val navigationChannel: Int = 0,
     /** Issues #253/#263: per-stream PCM volume in percent (100 = unchanged). */
-    private val mediaVolumePercent: Int = 100,
-    private val navigationVolumePercent: Int = 100,
+    mediaVolumePercent: Int = 100,
+    navigationVolumePercent: Int = 100,
+    callVolumePercent: Int = 100,
+    siriVolumePercent: Int = 100,
     context: Context? = null,
     private val navigationStreamType: Int = AudioChannelMapper.DEFAULT_NAVIGATION_STREAM_TYPE,
     onScreenStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
@@ -573,6 +575,10 @@ class AndroidMediaSink(
     internal var detachGraceNanos = 500_000_000L
     private val mediaAudioTypes = mutableSetOf<AudioStreamId>()
     private val siriAudio = mutableSetOf<AudioStreamId>()
+    @Volatile private var currentMediaVolumePercent: Int = mediaVolumePercent
+    @Volatile private var currentNavigationVolumePercent: Int = navigationVolumePercent
+    @Volatile private var currentCallVolumePercent: Int = callVolumePercent
+    @Volatile private var currentSiriVolumePercent: Int = siriVolumePercent
     private val audioRenderers = ConcurrentHashMap<AudioStreamId, AudioRenderer>()
     private val microphoneUplinks = ConcurrentHashMap<AudioStreamId, MicrophoneUplink>()
     private val audioModeLock = Any()
@@ -1123,6 +1129,7 @@ class AndroidMediaSink(
         // Audio workers close asynchronously; none may reacquire focus after their sink closes.
         audioFocusCoordinator.close()
         audioRenderers.values.forEach(AudioRenderer::close)
+        activeInstances.removeAll(activeInstances.filter { it.get() == null || it.get() === this })
         audioRenderers.clear()
         callEchoReferences.clear()
         val hadSiri = synchronized(siriAudio) { siriAudio.isNotEmpty().also { siriAudio.clear() } }
@@ -1192,11 +1199,7 @@ class AndroidMediaSink(
             onAudioDiagnostic,
             echoReference,
             callVoiceFilter && format.audioType == TELEPHONY_AUDIO_TYPE,
-            volumePercent = when (format.audioType) {
-                "media" -> mediaVolumePercent
-                "navigation" -> navigationVolumePercent
-                else -> 100
-            },
+            volumePercent = volumePercentFor(format),
         ).also {
             // Port of upstream #797: if the call lands on the earpiece, move it to the loudspeaker.
             if (format.audioType == TELEPHONY_AUDIO_TYPE) it.onRoutedToEarpiece = { moveCallToLoudspeaker(id) }
@@ -1204,9 +1207,78 @@ class AndroidMediaSink(
         }
     }
 
-    internal companion object {
-        const val TELEPHONY_AUDIO_TYPE = "telephony"
-        const val SIRI_AUDIO_TYPE = "speechrecognition"
+    init { registerActiveSink(this) }
+
+    internal fun volumePercentFor(format: AudioFormat): Int = resolveVolumePercent(
+        format = format,
+        mediaPercent = currentMediaVolumePercent,
+        navigationPercent = currentNavigationVolumePercent,
+        callPercent = currentCallVolumePercent,
+        siriPercent = currentSiriVolumePercent,
+    )
+
+    /** Updates per-stream PCM gains immediately for all active audio renderers without reconnecting. */
+    @Synchronized
+    private fun updateStreamVolumes(
+        mediaPercent: Int,
+        navigationPercent: Int,
+        callPercent: Int,
+        siriPercent: Int,
+    ) {
+        currentMediaVolumePercent = mediaPercent.coerceIn(0, 150)
+        currentNavigationVolumePercent = navigationPercent.coerceIn(0, 150)
+        currentCallVolumePercent = callPercent.coerceIn(0, 150)
+        currentSiriVolumePercent = siriPercent.coerceIn(0, 150)
+        audioRenderers.values.forEach { renderer ->
+            renderer.updateVolumePercent(volumePercentFor(renderer.format))
+        }
+    }
+
+    companion object {
+        internal const val TELEPHONY_AUDIO_TYPE = "telephony"
+        internal const val SIRI_AUDIO_TYPE = "speechrecognition"
+        private val activeInstances = java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<AndroidMediaSink>>()
+
+        internal fun resolveVolumePercent(
+            format: AudioFormat,
+            mediaPercent: Int,
+            navigationPercent: Int,
+            callPercent: Int,
+            siriPercent: Int,
+        ): Int = when {
+            format.audioType.equals("media", ignoreCase = true) -> mediaPercent
+            format.audioType.equals(TELEPHONY_AUDIO_TYPE, ignoreCase = true) -> callPercent
+            format.audioType.equals("speechrecognition", ignoreCase = true) ||
+                format.audioType.equals("assistant", ignoreCase = true) -> siriPercent
+            format.audioType.equals("navigation", ignoreCase = true) ||
+                format.audioType.equals("alert", ignoreCase = true) ||
+                (format.payloadType == 101 && format.audioType.equals("default", ignoreCase = true)) -> navigationPercent
+            else -> 100
+        }
+
+        private fun registerActiveSink(sink: AndroidMediaSink) {
+            if (activeInstances.any { it.get() === sink }) return
+            activeInstances.add(java.lang.ref.WeakReference(sink))
+        }
+
+        /** Broadcasts live stream volume changes from Settings to any active CarPlay audio sink. */
+        fun updateActiveStreamVolumes(
+            mediaPercent: Int,
+            navigationPercent: Int,
+            callPercent: Int,
+            siriPercent: Int,
+        ) {
+            val stale = mutableListOf<java.lang.ref.WeakReference<AndroidMediaSink>>()
+            for (ref in activeInstances) {
+                val sink = ref.get()
+                if (sink == null) {
+                    stale.add(ref)
+                } else {
+                    sink.updateStreamVolumes(mediaPercent, navigationPercent, callPercent, siriPercent)
+                }
+            }
+            if (stale.isNotEmpty()) activeInstances.removeAll(stale)
+        }
     }
 }
 
@@ -2129,6 +2201,19 @@ private fun MediaFormat.intOrNull(key: String): Int? =
         }
     }
 
+internal enum class AacDecoderMode {
+    ADTS_WITH_CSD0, ADTS_WITHOUT_CSD0, RAW_WITH_CSD0;
+
+    companion object {
+        // API 17 SoftAAC2 may reject ADTS with explicit codec-specific data.
+        fun order(sdk: Int) = if (sdk <= 17) {
+            listOf(ADTS_WITHOUT_CSD0, RAW_WITH_CSD0, ADTS_WITH_CSD0)
+        } else {
+            listOf(ADTS_WITH_CSD0, ADTS_WITHOUT_CSD0, RAW_WITH_CSD0)
+        }
+    }
+}
+
 /** Decodes AAC-LC/Opus to PCM and plays it, or plays wired LPCM directly. */
 private class AudioRenderer(
     val format: AudioFormat,
@@ -2152,6 +2237,9 @@ private class AudioRenderer(
 ) : Closeable {
     private data class AudioPacket(val rtp: ByteArray, val sample: Int)
 
+    private val gainRamper = PcmGainRamper(initialVolumePercent = volumePercent)
+    fun updateVolumePercent(percent: Int) = gainRamper.setUserVolumePercent(percent)
+
     private val pcmChannels = if (format.channels >= 2) 2 else 1
     private val voiceFilter = if (voiceFilter && format.sampleRate > 0) VoiceFilter(format.sampleRate, pcmChannels) else null
 
@@ -2170,7 +2258,8 @@ private class AudioRenderer(
     private var softwareOpusDecoder: NativeOpusDecoder? = null
     private var track: AudioTrack? = null
     private var pcm = ByteArray(64 * 1024)
-    private var playbackStarted = false
+    private var playFailureReported = false
+    @Volatile private var playbackStarted = false
     private var prebufferBytes = 0
     private var startThresholdBytes = 0
     private var fadeApplied = false
@@ -2200,6 +2289,7 @@ private class AudioRenderer(
     private var lastPlaybackHeadFrames: Long? = null
     private var maxWriteMs = 0L
     private var statsWindowStartNs = 0L
+    private var firstCallWindow = format.audioType == AndroidMediaSink.TELEPHONY_AUDIO_TYPE
     private var statsLastUnderruns = 0
     private var bytesPerSecond = 0
     /** Guangqi: the car and its call sound were heard about a second late. */
@@ -2210,16 +2300,24 @@ private class AudioRenderer(
     private var underrunsAtPlaybackStart = 0
     private var lastPcmWriteNs = 0L
     private var rebufferCount = 0
+    @Volatile
     private var diagnosticStage = "starting"
     private var lastDecoderOutputMetadata: String? = null
     private var decoderOutputReports = 0
     // Issue #170: set once the platform AAC decoder is proven degenerate and swapped out.
     private var softwareAacFallbackDone = false
+    private val aacModes = AacDecoderMode.order(realSdkInt()).iterator()
+    private var aacDecoderMode = aacModes.next()
+    // IKTCRS: track worker loop heartbeats so submit() on the UDP receive thread can
+    // report if the audio worker stalls (e.g. blocked in AudioTrack.write).
+    private val workerProgressNs = AtomicLong(0L)
+    private val lastStallReportNs = AtomicLong(0L)
     private val thread = Thread(::run, "carplay-audio").apply { isDaemon = true }
 
     fun start() {
         if (started) return
         started = true
+        workerProgressNs.set(System.nanoTime())
         thread.start()
     }
 
@@ -2232,6 +2330,22 @@ private class AudioRenderer(
                 val gap = (now - previous) / 1_000_000L
                 var old = maxArrivalGapMs.get()
                 while (gap > old && !maxArrivalGapMs.compareAndSet(old, gap)) old = maxArrivalGapMs.get()
+            }
+            if (running) {
+                val lastProgress = workerProgressNs.get()
+                if (lastProgress != 0L && now - lastProgress >= WORKER_STALL_THRESHOLD_NS) {
+                    val prevReport = lastStallReportNs.get()
+                    if ((prevReport == 0L || now - prevReport >= WORKER_STALL_REPORT_INTERVAL_NS) &&
+                        lastStallReportNs.compareAndSet(prevReport, now)
+                    ) {
+                        val stalledMs = (now - lastProgress) / 1_000_000L
+                        report(
+                            "Audio: worker stalled audioType=${format.audioType} stage=$diagnosticStage " +
+                                "stalledMs=$stalledMs rxSinceStats=${packetsReceived.get()} queue=${queue.size} dropped=${packetsDropped.get()} " +
+                                "playing=$playbackStarted",
+                        )
+                    }
+                }
             }
         }
         if (!started) return
@@ -2292,12 +2406,34 @@ private class AudioRenderer(
             diagnosticStage = "focus"
             requestAudioFocus()
             while (running) {
-                diagnosticStage = "packet"
-                queue.poll(AUDIO_POLL_MILLIS, TimeUnit.MILLISECONDS)?.let(::handle)
-                // Output becomes ready asynchronously, including after the last packet of a burst.
-                // Waiting for the next UDP packet can strand decoded sound for hundreds of ms.
-                diagnosticStage = "decoder-output"
-                codec?.let(::drainCodec)
+                workerProgressNs.set(System.nanoTime())
+                try {
+                    diagnosticStage = "packet"
+                    queue.poll(AUDIO_POLL_MILLIS, TimeUnit.MILLISECONDS)?.let(::handle)
+                    // Output becomes ready asynchronously, including after the last packet of a burst.
+                    // Waiting for the next UDP packet can strand decoded sound for hundreds of ms.
+                    diagnosticStage = "decoder-output"
+                    codec?.let(::drainCodec)
+                } catch (codecError: IllegalStateException) {
+                    // IKYVZE: Android 4.2 (API 17) SoftAAC2 (OMX.google.aac.decoder) can reject
+                    // ADTS+csd-0 or raw-AAC on the very first input buffer and enter fatal Error state.
+                    // Step through untried AAC modes (ADTS-only without csd-0, raw-AAC with csd-0,
+                    // ADTS with csd-0) before giving up.
+                    if (!running || format.codec != AudioCodecKind.AAC_LC || outputBuffers != 0 ||
+                        !diagnosticStage.startsWith("decoder-") || !aacModes.hasNext()
+                    ) throw codecError
+                    val failedCodec = codec
+                    codec = null
+                    runCatching { failedCodec?.stop() }
+                    runCatching { failedCodec?.release() }
+                    while (running && codec == null && aacModes.hasNext()) {
+                        aacDecoderMode = aacModes.next()
+                        report("Audio: AAC failed before first output ($codecError), trying $aacDecoderMode")
+                        codec = createConfiguredDecoder(MediaFormat.MIMETYPE_AUDIO_AAC, forceSoftware = true)
+                            ?: createConfiguredDecoder(MediaFormat.MIMETYPE_AUDIO_AAC, forceSoftware = false)
+                    }
+                    if (codec == null) throw codecError
+                }
                 diagnosticStage = "buffer-maintenance"
                 maintainPlaybackBuffer()
                 diagnosticStage = "stats"
@@ -2402,8 +2538,19 @@ private class AudioRenderer(
             setInteger(MediaFormat.KEY_CHANNEL_COUNT, format.channels)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
             if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
-                setInteger(MediaFormat.KEY_IS_ADTS, 1)
-                setByteBuffer("csd-0", ByteBuffer.wrap(aacAudioSpecificConfig()))
+                when (aacDecoderMode) {
+                    AacDecoderMode.ADTS_WITH_CSD0 -> {
+                        setInteger(MediaFormat.KEY_IS_ADTS, 1)
+                        setByteBuffer("csd-0", ByteBuffer.wrap(aacAudioSpecificConfig()))
+                    }
+                    AacDecoderMode.ADTS_WITHOUT_CSD0 -> {
+                        setInteger(MediaFormat.KEY_IS_ADTS, 1)
+                    }
+                    AacDecoderMode.RAW_WITH_CSD0 -> {
+                        setInteger(MediaFormat.KEY_AAC_PROFILE, AAC_OBJECT_TYPE_LC)
+                        setByteBuffer("csd-0", ByteBuffer.wrap(aacAudioSpecificConfig()))
+                    }
+                }
             } else {
                 setByteBuffer("csd-0", ByteBuffer.wrap(opusHead()))
                 setByteBuffer("csd-1", ByteBuffer.wrap(opusCodecDelay()))
@@ -2435,9 +2582,10 @@ private class AudioRenderer(
             ).also {
                 // A vendor name getter or diagnostic callback must not discard a started codec.
                 runCatching {
-                    val name = it.name
-                    Log.i(TAG, "audio decoder configured mime=$mime name=$name")
-                    report("Audio: decoder ready audioType=${format.audioType} codec=${format.codec} name=$name")
+                    val name = if (realSdkInt() >= 21) codecNameApi21(it) else softwareName ?: "platform"
+                    val modeTag = if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) " mode=$aacDecoderMode" else ""
+                    Log.i(TAG, "audio decoder configured mime=$mime name=$name$modeTag")
+                    report("Audio: decoder ready audioType=${format.audioType} codec=${format.codec} name=$name$modeTag")
                 }
             }
         } catch (error: Exception) {
@@ -2849,10 +2997,12 @@ private class AudioRenderer(
                             "audio AAC access unit bytes=${accessUnit.size}",
                         )
                     }
-                    feedCodec(
-                        MediaCodecSupport.adtsFrame(accessUnit, format.sampleRate, format.channels),
-                        timestampUs,
-                    )
+                    val payload = if (aacDecoderMode == AacDecoderMode.RAW_WITH_CSD0) {
+                        accessUnit
+                    } else {
+                        MediaCodecSupport.adtsFrame(accessUnit, format.sampleRate, format.channels)
+                    }
+                    feedCodec(payload, timestampUs)
                 }
             }
             AudioCodecKind.OPUS -> {
@@ -2998,17 +3148,7 @@ private class AudioRenderer(
      * single volume. Runs once per writePcm call, before the chunked track writes.
      */
     private fun applyStreamGain(data: ByteArray, offset: Int, length: Int) {
-        if (volumePercent == 100 || length < 2) return
-        val factor = volumePercent / 100.0
-        val end = offset + length - 1
-        var i = offset
-        while (i < end) {
-            val sample = (data[i].toInt() and 0xff) or (data[i + 1].toInt() shl 8)
-            val scaled = (sample * factor).toInt().coerceIn(-32768, 32767)
-            data[i] = (scaled and 0xff).toByte()
-            data[i + 1] = ((scaled shr 8) and 0xff).toByte()
-            i += 2
-        }
+        gainRamper.processPcm16(data, offset, length, format.sampleRate, pcmChannels)
     }
 
     private fun writePcm(data: ByteArray, offset: Int = 0, length: Int = data.size) {
@@ -3115,8 +3255,16 @@ private class AudioRenderer(
         try {
             track.play()
             playbackStarted = true
+            if (format.audioType == AndroidMediaSink.TELEPHONY_AUDIO_TYPE) {
+                report("Audio: call playback started streamType=${track.streamType} viaMusic=$telephonyDownlinkViaMusic " +
+                    "prebufferBytes=$prebufferBytes thresholdBytes=$startThresholdBytes")
+            }
         } catch (error: IllegalStateException) {
             Log.w(TAG, "AudioTrack play failed state=${track.state}", error)
+            if (format.audioType == AndroidMediaSink.TELEPHONY_AUDIO_TYPE && !playFailureReported) {
+                playFailureReported = true
+                report("Audio: call playback failed state=${track.state} playState=${track.playState}")
+            }
         }
     }
 
@@ -3146,7 +3294,9 @@ private class AudioRenderer(
     private fun logStatsIfDue(force: Boolean = false) {
         val now = System.nanoTime()
         if (statsWindowStartNs == 0L) statsWindowStartNs = now
-        if (!force && now - statsWindowStartNs < STATS_WINDOW_NS) return
+        val window = if (firstCallWindow) 1_000_000_000L else STATS_WINDOW_NS
+        if (!force && now - statsWindowStartNs < window) return
+        firstCallWindow = false
         val underruns = track?.compatUnderruns() ?: 0
         val lastRx = lastArrivalNs.get()
         val currentTrack = track
@@ -3278,11 +3428,16 @@ private class AudioRenderer(
         }
     }
 
+    @android.annotation.TargetApi(Build.VERSION_CODES.LOLLIPOP)
+    private fun codecNameApi21(codec: MediaCodec): String = codec.name
+
     private fun AudioTrack.compatUnderruns(): Int =
         if (realSdkInt() >= Build.VERSION_CODES.N) underrunCount else 0
 
     private companion object {
         const val TAG = "xcertplay-usb"
+        const val WORKER_STALL_THRESHOLD_NS = 10_000_000_000L
+        const val WORKER_STALL_REPORT_INTERVAL_NS = 15_000_000_000L
         // AudioManager.STREAM_ACCESSIBILITY was added in API 26 (value 10). Keep compatibility for API < 26.
         const val STREAM_ACCESSIBILITY_COMPAT = 10
         const val AAC_OBJECT_TYPE_LC = 2

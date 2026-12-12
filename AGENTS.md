@@ -15,6 +15,7 @@ Run the CI command from `.github/workflows/android.yml` before you report a chan
 Set `ANDROID_HOME` or `local.properties` if Gradle cannot find the SDK.
 
 ### Release Verification
+For each change set on `dev`, increment the last component of the mobile `versionName` and increase `versionCode` by one. Build car APKs with `:mobile:assembleStandaloneRelease`, the MFi assets and the Guangqi platform key. Verify the packaged manifest retains `android:sharedUserId="android.uid.system"`.
 
 Before publishing any Release:
 1. Re-run `./gradlew :mobile:extractReleaseVersionControlInfo --rerun-tasks :mobile:assembleRelease` to guarantee that the generated APK's embedded `META-INF/version-control-info.textproto` points to the target release commit.
