@@ -566,6 +566,11 @@ class Iap2UsbSession internal constructor(
     /** See [usbSyncReadLength]: one packet per synchronous read, so a timeout cannot cut a transfer. */
     private val syncReadLength = usbSyncReadLength(inEndpoint.maxPacketSize, syncReadBuffer.size)
     @Volatile private var syncReadLengthReported = false
+    // Issue #13: bulkTransfer calls that returned <= 0 before their timeout ran out (only the
+    // reader thread writes these; the summary is reported once, on close).
+    @Volatile private var syncReadEarlyFailures = 0
+    private var syncReadConsecutiveFailures = 0
+    @Volatile private var syncReadMaxConsecutiveFailures = 0
     @Volatile var lastReadSuccessNs = 0L
         private set
     @Volatile var lastWriteSuccessNs = 0L
@@ -712,6 +717,10 @@ class Iap2UsbSession internal constructor(
             closed = true
             readRequest
         }
+        if (syncReadEarlyFailures > 0) runCatching {
+            onDiagnostic("USBMUX sync read failures before timeout total=$syncReadEarlyFailures " +
+                "maxConsecutive=$syncReadMaxConsecutiveFailures lastReadAgoMs=$readSuccessAgoMs")
+        }
         val cancelled = runCatching { requestToCancel?.cancel() }.getOrNull() == true
         // Never issue RELEASEINTERFACE against a detached device, or while a
         // synchronous bulk ioctl still owns this fd on a legacy USB host.
@@ -767,10 +776,16 @@ class Iap2UsbSession internal constructor(
             }
             if (transferred > 0) {
                 lastReadSuccessNs = System.nanoTime()
+                syncReadConsecutiveFailures = 0
                 return syncReadBuffer.copyOf(transferred)
             }
             if (transferred <= 0) {
                 if (System.nanoTime() >= deadline) return null
+                syncReadEarlyFailures += 1
+                syncReadConsecutiveFailures += 1
+                if (syncReadConsecutiveFailures > syncReadMaxConsecutiveFailures) {
+                    syncReadMaxConsecutiveFailures = syncReadConsecutiveFailures
+                }
             }
         }
     }

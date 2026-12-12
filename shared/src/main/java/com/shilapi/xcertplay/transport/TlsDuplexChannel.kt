@@ -24,6 +24,10 @@ class TlsDuplexChannel private constructor(
     private var closed = false
     private var inboundEnded = false
     private var failure: IphoneUsbException? = null
+    // Context for the failure line (issue #13): how far the record stream got before it broke.
+    @Volatile private var encryptedBytesReceived = 0L
+    @Volatile private var recordsUnwrapped = 0L
+    @Volatile private var lastRecordNanos = 0L
 
     override fun send(data: ByteArray) = synchronized(writeLock) {
         checkWritable()
@@ -137,7 +141,7 @@ class TlsDuplexChannel private constructor(
                             if (incoming.isEmpty()) {
                                 throw IphoneUsbException.Protocol("TLS transport ended during handshake")
                             }
-                            encryptedInput.append(incoming)
+                            receiveEncrypted(incoming)
                             noProgress = 0
                         }
                         SSLEngineResult.Status.CLOSED -> {
@@ -180,7 +184,7 @@ class TlsDuplexChannel private constructor(
                         }
                         throw IphoneUsbException.Protocol("TLS transport ended without close_notify")
                     }
-                    encryptedInput.append(incoming)
+                    receiveEncrypted(incoming)
                     noProgress = 0
                     continue
                 }
@@ -277,6 +281,10 @@ class TlsDuplexChannel private constructor(
                 continue
             }
             encryptedInput.discard(result.bytesConsumed())
+            if (result.bytesConsumed() != 0) {
+                recordsUnwrapped += 1
+                lastRecordNanos = System.nanoTime()
+            }
             output.flip()
             return EngineOutcome(result, ByteArray(output.remaining()).also(output::get))
         }
@@ -318,7 +326,7 @@ class TlsDuplexChannel private constructor(
                     }
                 }
                 val detail = recordFailure?.let { " recordError=$it" }.orEmpty()
-                IphoneUsbException.Protocol("TLS channel failed (${error.javaClass.simpleName})$detail")
+                IphoneUsbException.Protocol("TLS channel failed (${error.javaClass.simpleName})$detail ${failureContext()}")
             }
         }
         val shouldClose = synchronized(stateLock) {
@@ -336,6 +344,18 @@ class TlsDuplexChannel private constructor(
             }
         }
         return synchronized(stateLock) { failure ?: mapped }
+    }
+
+    private fun receiveEncrypted(incoming: ByteArray) {
+        encryptedBytesReceived += incoming.size
+        encryptedInput.append(incoming)
+    }
+
+    private fun failureContext(): String {
+        val last = lastRecordNanos
+        val sinceLastRecord = if (last == 0L) "none" else "${(System.nanoTime() - last) / 1_000_000L}"
+        return "receivedBytes=$encryptedBytesReceived records=$recordsUnwrapped " +
+            "bufferedBytes=${encryptedInput.size} lastRecordAgoMs=$sinceLastRecord"
     }
 
     private fun grow(capacity: Int): Int {

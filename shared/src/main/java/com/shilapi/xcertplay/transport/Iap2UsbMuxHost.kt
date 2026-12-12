@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.transport
 import android.util.Log
 import java.io.Closeable
 import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * USBMUX version-2 host over an already claimed iPhone bulk pipe.
@@ -25,10 +26,10 @@ class Iap2UsbMuxHost private constructor(
     private var nextMuxAcknowledgement = 0
     private var nextSourcePort = FIRST_SOURCE_PORT
     private lateinit var readerThread: Thread
-    private val receiveFrames = UsbMuxFrameBuffer { line ->
-        Log.w("xcertplay-usb", line)
-        runCatching { onDiagnostic(line) }
-    }
+    private val receiveFrames = UsbMuxFrameBuffer(::report)
+    /** Issue #13: evidence for a TLS record error that starts below TLS. */
+    private val sequenceMismatches = AtomicInteger()
+    private val zeroTransfers = AtomicInteger()
 
     /** Opens a TCP byte stream to the iPhone service on [destinationPort]. */
     fun connect(
@@ -77,6 +78,7 @@ class Iap2UsbMuxHost private constructor(
             closed = true
             connections.values.toList().also { connections.clear() }
         }
+        reportSummary("close")
         activeConnections.forEach(Iap2UsbMuxTcpConnection::closeFromHost)
         pipe.close()
         if (::readerThread.isInitialized && Thread.currentThread() !== readerThread) {
@@ -106,6 +108,31 @@ class Iap2UsbMuxHost private constructor(
         putU16(tcp, 14, TCP_WINDOW_FIELD)
         payload.copyInto(tcp, TCP_HEADER_BYTES)
         sendFrame(PROTOCOL_TCP, tcp)
+    }
+
+    /**
+     * Issue #13: the TCP layer here appends every payload in arrival order without checking its
+     * sequence number. A lost or repeated segment would hand TLS misaligned bytes, which it
+     * reports as BAD_RECORD_MAC. Behaviour is unchanged; this only records that it happened.
+     */
+    internal fun onSequenceMismatch(destinationPort: Int, expected: Int, received: Int, bytes: Int) {
+        val count = sequenceMismatches.incrementAndGet()
+        if (count <= MAX_SEQUENCE_MISMATCH_REPORTS) {
+            report("USBMUX TCP sequence mismatch port=$destinationPort expected=${expected.toLong() and 0xffff_ffffL} " +
+                "received=${received.toLong() and 0xffff_ffffL} bytes=$bytes count=$count")
+        }
+    }
+
+    private fun report(line: String) {
+        Log.w("xcertplay-usb", line)
+        runCatching { onDiagnostic(line) }
+    }
+
+    private fun reportSummary(reason: String) {
+        val mismatches = sequenceMismatches.get()
+        val zeros = zeroTransfers.get()
+        if (mismatches == 0 && zeros == 0) return
+        report("USBMUX ended reason=$reason sequenceMismatches=$mismatches zeroTransfers=$zeros")
     }
 
     internal fun removeConnection(connection: Iap2UsbMuxTcpConnection) {
@@ -181,7 +208,8 @@ class Iap2UsbMuxHost private constructor(
             val remainingMillis = (remainingNanos + NANOS_PER_MILLISECOND - 1) / NANOS_PER_MILLISECOND
             val bytes = pipe.read(remainingMillis) ?: continue
             if (bytes.all { it == 0.toByte() }) {
-                Log.w("xcertplay-usb", "discarding all-zero USB transfer (${bytes.size} bytes)")
+                // Counted for the report (issue #13); the first one is reported as it happens.
+                if (zeroTransfers.incrementAndGet() == 1) report("USBMUX discarding all-zero USB transfer bytes=${bytes.size}")
                 continue
             }
             synchronized(stateLock) {
@@ -255,6 +283,7 @@ class Iap2UsbMuxHost private constructor(
             closed = true
             connections.values.toList().also { connections.clear() }
         }
+        reportSummary("failure")
         activeConnections.forEach { it.closeFromHost(error) }
         pipe.close()
     }
@@ -293,6 +322,7 @@ class Iap2UsbMuxHost private constructor(
         private const val CONNECT_TIMEOUT_MILLIS = 5_000L
         private const val WRITE_TIMEOUT_MILLIS = 2_000
         private const val CLOSE_JOIN_MARGIN_MILLIS = 100L
+        private const val MAX_SEQUENCE_MISMATCH_REPORTS = 3
 
         /** Performs the USBMUX v2 handshake and starts the framed reader. */
         fun open(
@@ -507,12 +537,15 @@ class Iap2UsbMuxTcpConnection internal constructor(
             return
         }
         if (payload.isNotEmpty()) {
-            synchronized(stateLock) {
+            val expected = synchronized(stateLock) {
                 if (closed) return
+                val expected = nextAcknowledgement
                 nextAcknowledgement += payload.size
                 received.addLast(payload)
                 stateLock.notifyAll()
+                expected
             }
+            if (sequence != expected) host.onSequenceMismatch(destinationPort, expected, sequence, payload.size)
             sendControl(TCP_ACK)
         }
         if ((flags and TCP_FIN) != 0) {
