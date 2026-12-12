@@ -115,6 +115,10 @@ internal class AudioFocusCoordinator(
             "${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}"
     }.getOrElse { "audioRouteDiagnostics=${it.javaClass.simpleName}" }
 
+    /** The platform audio mode, for diagnostics. */
+    internal fun audioModeName(): String = runCatching { manager?.mode?.toString() ?: "unavailable" }
+        .getOrElse { it.javaClass.simpleName }
+
     /** Warns when the head unit's media volume would mute CarPlay audio. See issue #88. */
     internal fun musicVolumeWarning(): String? = musicVolumeWarning(manager)
 
@@ -3174,8 +3178,15 @@ private class AudioRenderer(
             val frames = length / frameBytes
             val played = track.playbackHeadPosition.toLong() and 0xffffffffL
             val waiting = (totalWrittenFrames - played).coerceAtLeast(0L) + queue.size.toLong() * frames
-            if (callTrim.drop(waiting * 1_000L / format.sampleRate, frames * 1_000L / format.sampleRate,
-                    pcm16Peak(data, offset, length))) return
+            val drop = callTrim.drop(waiting * 1_000L / format.sampleRate, frames * 1_000L / format.sampleRate,
+                pcm16Peak(data, offset, length), played, System.nanoTime() / 1_000_000L)
+            if (callTrim.stallStarted()) {
+                report("Audio: call output not consuming head=$played written=$totalWrittenFrames " +
+                    "waitingMs=${waiting * 1_000L / format.sampleRate} playState=${track.playState} " +
+                    "streamType=${track.streamType} viaMusic=$telephonyDownlinkViaMusic " +
+                    "mode=${audioFocusCoordinator.audioModeName()} stalls=${callTrim.stalls}; trimming paused")
+            }
+            if (drop) return
         }
         voiceFilter?.process(data, offset, length)
         if (!fadeApplied) {
