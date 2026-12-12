@@ -237,7 +237,7 @@ class CarPlayController(
     // currently outstanding (0 = none); see doRequestIphonePermission.
     @Volatile private var iphonePermissionRequestDeviceId: Int = 0
     private val availabilityPollGeneration = AtomicInteger(0)
-    private var permissionPollGeneration = 0
+    private val permissionPollGeneration = AtomicInteger()
     private var reenumerationAttempts = 0
     private var lastReportedStatus: CarPlayStatus? = null
     private var mfiResetLogged = false
@@ -840,7 +840,7 @@ class CarPlayController(
         closeReceivers()
         availabilityPollGeneration.incrementAndGet()
         wirelessGeneration.incrementAndGet()
-        permissionPollGeneration += 1
+        permissionPollGeneration.incrementAndGet()
         touchExecutor.shutdownNow()
         tunnelExecutor.shutdownNow()
         val service = vpnService
@@ -1122,7 +1122,7 @@ class CarPlayController(
             is Ch341UsbHost.PermissionResult.Granted -> {
                 // The system broadcast and CarUsbHandler's direct grant can both observe success.
                 if (!permissionGrant.compareAndSet(false, true)) return
-                permissionPollGeneration++
+                permissionPollGeneration.incrementAndGet()
                 openCh341(result.device)
             }
             is Ch341UsbHost.PermissionResult.Denied -> {
@@ -1134,11 +1134,11 @@ class CarPlayController(
 
     /** Some car systems grant USB access through CarUsbHandler without delivering a broadcast. */
     private fun pollCh341Permission(device: UsbDevice) {
-        val generation = ++permissionPollGeneration
+        val generation = permissionPollGeneration.incrementAndGet()
         val deadlineNanos = System.nanoTime() + PERMISSION_POLL_TIMEOUT_MILLIS * 1_000_000L
         val check = object : Runnable {
             override fun run() {
-                if (closed || phase != Phase.MFI || generation != permissionPollGeneration) return
+                if (closed || phase != Phase.MFI || generation != permissionPollGeneration.get()) return
                 if (requireUsbManager().hasPermission(device)) {
                     onCh341Permission(Ch341UsbHost.PermissionResult.Granted(device))
                     return
@@ -2766,21 +2766,21 @@ class CarPlayController(
                     if (!permissionGrant.compareAndSet(false, true)) return
                     wiredChain(2, "USB permission granted")
                     debugLog("wired iPhone USB permission granted")
-                    permissionPollGeneration++
+                    permissionPollGeneration.incrementAndGet()
                     when (phase) {
                         Phase.REENUMERATION, Phase.IPHONE -> {
                             if (realSdkInt() < 21) {
                                 val attempts = reenumerationAttempts
-                                val permissionGeneration = permissionPollGeneration
+                                val permissionGeneration = permissionPollGeneration.get()
                                 mainHandler.postDelayed({
                                     if (closed || reenumerationAttempts != attempts ||
-                                        permissionPollGeneration != permissionGeneration ||
+                                        permissionPollGeneration.get() != permissionGeneration ||
                                         (phase != Phase.REENUMERATION && phase != Phase.IPHONE)) return@postDelayed
                                     iphoneHost.inspectCarPlayConfigurationAsync(result.device, executor) { configuration ->
                                         mainHandler.post {
                                             try {
                                                 if (!closed && reenumerationAttempts == attempts &&
-                                                    permissionPollGeneration == permissionGeneration &&
+                                                    permissionPollGeneration.get() == permissionGeneration &&
                                                     (phase == Phase.REENUMERATION || phase == Phase.IPHONE)) {
                                                     useIphoneConfiguration(result.device, configuration)
                                                 }
@@ -2855,12 +2855,12 @@ class CarPlayController(
 
     /** Some Android builds grant the dialog without delivering the permission broadcast. */
     private fun pollIphonePermission(device: UsbDevice) {
-        val generation = ++permissionPollGeneration
+        val generation = permissionPollGeneration.incrementAndGet()
         val deadlineNanos = System.nanoTime() + PERMISSION_POLL_TIMEOUT_MILLIS * 1_000_000L
         val check = object : Runnable {
             override fun run() {
                 try {
-                    if (closed || generation != permissionPollGeneration) return
+                    if (closed || generation != permissionPollGeneration.get()) return
                     val hasPerm = runCatching { requireUsbManager().hasPermission(device) }.getOrDefault(false)
                     if (hasPerm) {
                         onIphonePermission(IphoneUsbHost.PermissionResult.Granted(device))
@@ -3146,7 +3146,7 @@ class CarPlayController(
         wiredAborted = true
         wiredGeneration.incrementAndGet()
         availabilityPollGeneration.incrementAndGet()
-        permissionPollGeneration++
+        permissionPollGeneration.incrementAndGet()
         permissionGrant.set(false)
         wiredUsbSession?.markAborted()
         wiredNcm?.markAborted()

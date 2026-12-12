@@ -111,7 +111,9 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -750,8 +752,15 @@ class CarPlayHostActivity : ComponentActivity() {
             if (sidePanelShown) mainHandler.postDelayed(this, SIDE_PANEL_REFRESH_MILLIS)
         }
     }
-    private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val airPlayCommandExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    // An activity destroyed while its session moves to the background never reaches shutdown().
+    // Let each worker thread exit when idle instead of keeping it for the life of the process;
+    // a later task starts a new thread, and one thread at a time keeps tasks in order.
+    private val teardownExecutor: ExecutorService = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
+    private val airPlayCommandExecutor: ExecutorService = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
     private val logLines = ArrayDeque<LogEntry>()
     private val expireOldLogLines = Runnable { refreshLogView(System.currentTimeMillis()) }
     private val refreshTurnOverlay = object : Runnable {

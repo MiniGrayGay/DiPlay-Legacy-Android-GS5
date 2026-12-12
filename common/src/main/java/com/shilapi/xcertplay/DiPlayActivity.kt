@@ -3196,7 +3196,10 @@ class DiPlayActivity : ComponentActivity() {
         val isConnected: Boolean,
     )
 
-    private val bluetoothExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Never shut down; the worker exits when idle so a closed settings screen keeps no thread.
+    private val bluetoothExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun choosePhone() {
