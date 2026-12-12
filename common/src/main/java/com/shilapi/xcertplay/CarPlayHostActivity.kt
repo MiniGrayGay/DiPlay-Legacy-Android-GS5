@@ -921,7 +921,10 @@ class CarPlayHostActivity : ComponentActivity() {
             addAction("com.android.internal.car.ACTION_CAMERA_STATUS")
             addAction("com.ts.car.backcar")
         }
-        runCatching { registerReceiver(reverseCameraReceiver, reverseFilter) }
+        // These are other head units' ROM broadcasts (Yecon, Mstar, AutoChips, SYU, TS...). The
+        // Guangqi ROM is not one of them, so it does not register them; onDestroy's unregister
+        // is already wrapped in runCatching.
+        if (!GuangqiCluster.present(this)) runCatching { registerReceiver(reverseCameraReceiver, reverseFilter) }
         lastConfiguration = Configuration(resources.configuration)
         darkMode = savedInstanceState?.getBoolean("carplay_night_active")
             ?: nightModeOrNull(resources.configuration.uiMode) ?: false
