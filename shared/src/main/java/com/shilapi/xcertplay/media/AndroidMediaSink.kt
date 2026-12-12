@@ -519,7 +519,15 @@ class AndroidMediaSink(
     private val callEchoCancellation: Boolean = false,
     /** Cut the bass that head units add when they play a call as music. */
     private val callVoiceFilter: Boolean = false,
+    /** Record calls from MIC instead of VOICE_COMMUNICATION. Does not decide the audio mode. */
     private val callMicCompatibility: Boolean = false,
+    /**
+     * Switch to MODE_IN_COMMUNICATION for a call. Off on the Guangqi head unit, whose call path runs
+     * through an external DSP: moving the platform mode there only adds a route change mid-call.
+     */
+    private val callCommunicationMode: Boolean = true,
+    /** Where the call settings came from (user / default / auto), for the call routing diagnostic. */
+    private val callRoutingSettings: String = "",
     /**
      * Smooth video: show main-screen frames at the iPhone's frame time plus a delay that starts here and
      * then follows how late the decoder releases frames ([PacingDelay]); 0 shows each as soon as it is
@@ -920,17 +928,18 @@ class AndroidMediaSink(
                 // Issue #290: the call volume boost does not need the communication
                 // mode, so it runs even when mic compatibility skips the mode.
                 boostCallStreamVolume()
-                // Issue #343: with the downlink on the music stream, entering the
-                // communication mode is the one remaining difference from the
-                // audible media path on firmware that takes over output routing
-                // in that mode — skip it while the experiment is on.
-                if (telephonyDownlinkViaMusic) {
-                    runCatching {
-                        onAudioDiagnostic("Audio: communication mode skipped for telephony; downlink via music stream (experimental)")
-                    }
-                } else if (!callMicCompatibility) {
-                    enterCommunicationMode(id)
+                // The audio mode is its own setting, decided here once per call and not
+                // changed while the call runs. The microphone's source does not decide it:
+                // a silent VOICE_COMMUNICATION capture used to turn the mode off for good.
+                val mode = CallAudioMode.decide(callCommunicationMode, telephonyDownlinkViaMusic)
+                runCatching {
+                    onAudioDiagnostic(
+                        "Audio: call routing communicationMode=${mode.enter} reason=${mode.reason} " +
+                            "micCompatibility=$callMicCompatibility downlinkViaMusic=$telephonyDownlinkViaMusic " +
+                            "stream=$id" + (if (callRoutingSettings.isEmpty()) "" else " settings=$callRoutingSettings"),
+                    )
                 }
+                if (mode.enter) enterCommunicationMode(id)
             }
             // Issue #272 follow-up: call echo complaints were undiagnosable because a
             // missing echo reference was silent — the uplink only logs when one is

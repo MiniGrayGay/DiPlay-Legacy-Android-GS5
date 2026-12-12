@@ -2895,7 +2895,10 @@ class CarPlayHostActivity : ComponentActivity() {
             onSiriAudioChanged = CarPlayMediaKeys::onSiriAudioChanged,
             callEchoCancellation = AirPlayPersistence.loadCallEchoCancellation(this),
             callVoiceFilter = AirPlayPersistence.loadCallVoiceFilter(this),
-            callMicCompatibility = AirPlayPersistence.loadCallMicCompatibility(this),
+            callMicCompatibility = AirPlayPersistence.loadCallMicCompatibility(this) ||
+                AirPlayPersistence.loadCallMicAutoFallback(this),
+            callCommunicationMode = AirPlayPersistence.loadCallCommunicationMode(this),
+            callRoutingSettings = AirPlayPersistence.describeCallRouting(this),
             // Only a SurfaceView honours release timestamps; smooth video always selects one.
             videoPacingDelayMillis = if (smoothVideo) smoothVideoDelayMillis(fps) else 0,
         )

@@ -1563,6 +1563,12 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveCallMicCompatibility(this, it)
                 markReconnectNeeded()
             }
+            toggle(card, getString(R.string.settings_call_communication_mode),
+                getString(R.string.settings_call_communication_mode_description),
+                AirPlayPersistence.loadCallCommunicationMode(this)) {
+                AirPlayPersistence.saveCallCommunicationMode(this, it)
+                markReconnectNeeded()
+            }
             audioFocusControls(card)
             if (com.shilapi.xcertplay.media.GuangqiGuidanceMusic.supported()) {
                 val music = com.shilapi.xcertplay.media.GuangqiGuidanceMusic

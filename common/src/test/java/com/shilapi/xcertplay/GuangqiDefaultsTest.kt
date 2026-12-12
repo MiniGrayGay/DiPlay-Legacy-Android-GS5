@@ -31,6 +31,30 @@ class GuangqiDefaultsTest {
         assertFalse(AirPlayPersistence.loadCarBluetoothAudio(app))
     }
 
+    @Test fun guangqiCallsStayOutOfTheCommunicationMode() {
+        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
+        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = true)
+            .contains("communicationMode=false(default:guangqi)"))
+        AirPlayPersistence.saveCallCommunicationMode(app, true)
+        assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
+        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = true).contains("communicationMode=true(user)"))
+    }
+
+    @Test fun otherHeadUnitsKeepTheEarlierModeChoice() {
+        assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = false))
+        AirPlayPersistence.saveCallMicCompatibility(app, true)
+        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = false))
+    }
+
+    @Test fun aSilentCallMicrophoneDoesNotChangeTheDriversSettings() {
+        app.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE).edit()
+            .putBoolean("call_mic_voice_communication_silent", true).apply()
+        assertTrue(AirPlayPersistence.loadCallMicAutoFallback(app))
+        assertFalse(AirPlayPersistence.loadCallMicCompatibility(app))
+        assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = false))
+        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
+    }
+
     @Test fun anEarlierChoiceStays() {
         AirPlayPersistence.saveWiredKernelTun(app, false)
         WheelIntegrationSettings.setCarPlayCallControls(app, false)

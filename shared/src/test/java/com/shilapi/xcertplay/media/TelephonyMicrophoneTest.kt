@@ -142,6 +142,38 @@ class TelephonyMicrophoneTest {
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
     }
 
+    @Test fun communicationModeOffKeepsTheModeAndReportsTheDecision() {
+        sink.close()
+        val diagnostics = CopyOnWriteArrayList<String>()
+        sink = AndroidMediaSink(context = context, onAudioDiagnostic = diagnostics::add,
+            callCommunicationMode = false, callRoutingSettings = "communicationMode=false(default:guangqi)")
+        manager.mode = AudioManager.MODE_RINGTONE
+        manager.isSpeakerphoneOn = false
+        sink.onMicrophoneStarted(telephony, config("telephony"))
+        val record = awaitCapture()
+        assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
+        assertFalse(manager.isSpeakerphoneOn)
+        assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, record.audioSource)
+        assertTrue(diagnostics.toString(), diagnostics.any {
+            it.startsWith("Audio: call routing communicationMode=false reason=setting micCompatibility=false") &&
+                it.endsWith("settings=communicationMode=false(default:guangqi)")
+        })
+        sink.onMicrophoneStopped(telephony)
+        assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
+    }
+
+    @Test fun microphoneCompatibilityNoLongerDecidesTheMode() {
+        sink.close()
+        sink = AndroidMediaSink(context = context, callMicCompatibility = true, callCommunicationMode = true)
+        manager.mode = AudioManager.MODE_RINGTONE
+        sink.onMicrophoneStarted(telephony, config("telephony"))
+        val record = awaitCapture()
+        assertEquals(MediaRecorder.AudioSource.MIC, record.audioSource)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
+        sink.onMicrophoneStopped(telephony)
+        assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
+    }
+
     @Test fun stoppingAnotherStreamDoesNotRestoreTheCallMode() {
         sink.onMicrophoneStarted(telephony, config("telephony"))
         awaitCapture()

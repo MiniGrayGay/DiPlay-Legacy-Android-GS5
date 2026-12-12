@@ -95,8 +95,12 @@ object GuangqiStandingMicrophone {
     }
 
     /** As a per-stream call microphone: MIC when VOICE_COMMUNICATION is silent or the driver chose it. */
-    private fun callsUseMic(app: Context): Boolean = MicrophoneUplink.voiceCommunicationSilentBroken ||
-        app.getSharedPreferences(CALL_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CALL_MIC_COMPATIBILITY, false)
+    private fun callsUseMic(app: Context): Boolean {
+        val prefs = app.getSharedPreferences(CALL_PREFS, Context.MODE_PRIVATE)
+        return MicrophoneUplink.voiceCommunicationSilentBroken ||
+            prefs.getBoolean(MicrophoneUplink.KEY_VOICE_COMMUNICATION_SILENT, false) ||
+            prefs.getBoolean(KEY_CALL_MIC_COMPATIBILITY, false)
+    }
 
     private fun report(message: String) {
         Log.i(TAG, message)

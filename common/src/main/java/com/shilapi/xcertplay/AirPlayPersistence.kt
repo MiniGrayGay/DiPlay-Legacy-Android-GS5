@@ -156,6 +156,9 @@ object AirPlayPersistence {
     private const val KEY_CALL_ECHO_CANCELLATION = "call_echo_cancellation"
     private const val KEY_CALL_VOICE_FILTER = "call_voice_filter"
     private const val KEY_CALL_MIC_COMPATIBILITY = "call_mic_compatibility"
+    private const val KEY_CALL_COMMUNICATION_MODE = "call_communication_mode"
+    /** Written by MicrophoneUplink (KEY_VOICE_COMMUNICATION_SILENT) in the shared module. */
+    private const val KEY_CALL_MIC_AUTO_FALLBACK = "call_mic_voice_communication_silent"
     private const val KEY_SMOOTH_VIDEO = "smooth_video"
     private const val KEY_CAR_BLUETOOTH_AUDIO = "car_bluetooth_audio"
     private const val KEY_DIRECT_SURFACE_VIEW = "direct_surface_view"
@@ -955,6 +958,44 @@ object AirPlayPersistence {
 
     fun saveCallMicCompatibility(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CALL_MIC_COMPATIBILITY, enabled).apply()
+    }
+
+    /** VOICE_COMMUNICATION captured only silence once; calls record from MIC. Never the driver's setting. */
+    fun loadCallMicAutoFallback(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CALL_MIC_AUTO_FALLBACK, false)
+
+    /**
+     * Whether a call switches the head unit to MODE_IN_COMMUNICATION; applies at the next connection.
+     * Off by default on the Guangqi head unit: its call audio runs through an external DSP, and a mode
+     * change there is one more route switch for a slow i.MX6 with no gain. Elsewhere the default keeps
+     * the earlier behavior, where the microphone compatibility setting also skipped the mode.
+     */
+    fun loadCallCommunicationMode(context: Context): Boolean =
+        loadCallCommunicationMode(context, com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.supported())
+
+    internal fun loadCallCommunicationMode(context: Context, guangqi: Boolean): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(KEY_CALL_COMMUNICATION_MODE)) return prefs.getBoolean(KEY_CALL_COMMUNICATION_MODE, true)
+        if (guangqi) return false
+        return !loadCallMicCompatibility(context)
+    }
+
+    fun saveCallCommunicationMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CALL_COMMUNICATION_MODE, enabled).apply()
+    }
+
+    /** Where each call setting came from, for the call routing diagnostic line. */
+    fun describeCallRouting(context: Context): String =
+        describeCallRouting(context, com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.supported())
+
+    internal fun describeCallRouting(context: Context, guangqi: Boolean): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        fun origin(key: String) = if (prefs.contains(key)) "user" else "default"
+        return "micCompatibility=${loadCallMicCompatibility(context)}(${origin(KEY_CALL_MIC_COMPATIBILITY)})" +
+            ",micAutoFallback=${loadCallMicAutoFallback(context)}" +
+            ",communicationMode=${loadCallCommunicationMode(context, guangqi)}(${origin(KEY_CALL_COMMUNICATION_MODE)}" +
+            (if (guangqi && !prefs.contains(KEY_CALL_COMMUNICATION_MODE)) ":guangqi)" else ")")
     }
 
     fun saveFps(context: Context, fps: Int) {
