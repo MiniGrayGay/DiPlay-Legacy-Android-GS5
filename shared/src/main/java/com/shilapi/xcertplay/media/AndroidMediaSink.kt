@@ -889,13 +889,14 @@ class AndroidMediaSink(
     }
 
     override fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {
-        audioRenderer(id, format).start()
+        val renderer = audioRenderer(id, format) ?: return
+        renderer.start()
         if (format.audioType == "media") updateMediaAudio(id, true)
         if (format.audioType == SIRI_AUDIO_TYPE) updateSiriAudio(id, true)
     }
 
     override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
-        audioRenderer(id, format).submit(rtp, sample)
+        audioRenderer(id, format)?.submit(rtp, sample)
     }
 
     override fun onAudioStopped(id: AudioStreamId) {
@@ -1141,10 +1142,17 @@ class AndroidMediaSink(
         recoveryExecutor.shutdownNow()
         // Audio workers close asynchronously; none may reacquire focus after their sink closes.
         audioFocusCoordinator.close()
-        audioRenderers.values.forEach(AudioRenderer::close)
+        // Same lock as audioRenderer(): a packet racing this close must not build a renderer
+        // (and its AudioTrack) after the map was emptied, where nothing would ever close it.
+        val renderers = synchronized(this) {
+            audioClosed = true
+            audioRenderers.values.toList().also {
+                audioRenderers.clear()
+                callEchoReferences.clear()
+            }
+        }
+        renderers.forEach(AudioRenderer::close)
         activeInstances.removeAll(activeInstances.filter { it.get() == null || it.get() === this })
-        audioRenderers.clear()
-        callEchoReferences.clear()
         val hadSiri = synchronized(siriAudio) { siriAudio.isNotEmpty().also { siriAudio.clear() } }
         if (hadSiri) onSiriAudioChanged(false)
         val hadMedia = synchronized(mediaAudioTypes) { mediaAudioTypes.isNotEmpty().also { mediaAudioTypes.clear() } }
@@ -1187,8 +1195,13 @@ class AndroidMediaSink(
         pacingDelayNanos = if (type == MAIN_SCREEN_TYPE && statsLabel == null) videoPacingDelayMillis * 1_000_000L else 0L,
     ).also { if (startImmediately) it.start() }
 
+    /** Set by [close] under this sink's lock; no renderer is built after it. */
+    private var audioClosed = false
+
+    /** Null once the sink is closed. */
     @Synchronized
-    private fun audioRenderer(id: AudioStreamId, format: AudioFormat): AudioRenderer {
+    private fun audioRenderer(id: AudioStreamId, format: AudioFormat): AudioRenderer? {
+        if (audioClosed) return null
         val existing = audioRenderers[id]
         if (existing?.format == format) return existing
         existing?.close()

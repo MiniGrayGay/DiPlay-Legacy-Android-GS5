@@ -631,10 +631,12 @@ class CarPlayMediaEngine(
             if (pendingMicrophone.remove(key) != null) sink.onMicrophoneStopped(streamId)
             audioMeta.remove(key)
             audioCaptures.remove(key)?.close()
+            // Close the stream before stopping its renderer: a packet the stream delivers in
+            // between would otherwise build a fresh renderer that nothing closes.
+            streams.remove(key)?.close()
             // BufferedAudioStream owns serialized sink cleanup; stopping it first from here
             // could interleave with its in-flight delivery and recreate a stale renderer.
             if (key.type != BufferedAudioStream.STREAM_TYPE) sink.onAudioStopped(streamId)
-            streams.remove(key)?.close()
         }
         if (isScreenStreamType(type)) sink.onScreenStreamActive(type, false)
     }
