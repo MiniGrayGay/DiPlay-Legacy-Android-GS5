@@ -21,4 +21,12 @@ class ManualHotspotValidationTest {
         assertNotNull(ManualHotspotValidation.validate("x".repeat(33), "12345678"))
         assertNotNull(ManualHotspotValidation.validate("BYD", "a".repeat(64)))
     }
+
+    @Test
+    fun `counts the password in bytes, not characters`() {
+        // A Chinese character is 3 UTF-8 bytes: 21 fit in 63 bytes, 22 do not, 3 already reach 8.
+        assertNull(ManualHotspotValidation.validate("BYD", "密".repeat(21)))
+        assertNotNull(ManualHotspotValidation.validate("BYD", "密".repeat(22)))
+        assertNull(ManualHotspotValidation.validate("BYD", "密码好"))
+    }
 }

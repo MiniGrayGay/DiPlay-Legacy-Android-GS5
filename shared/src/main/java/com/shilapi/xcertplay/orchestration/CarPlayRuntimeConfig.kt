@@ -166,7 +166,8 @@ class CarPlayRuntimeConfig(
             require('\u0000' !in passphrase) {
                 "manualHotspotPassphrase must not contain U+0000"
             }
-            require(passphrase.isEmpty() || passphrase.length in 8..63) {
+            // Counted in bytes like the hostapd passphrase above, so it agrees with the settings check.
+            require(passphrase.isEmpty() || passphrase.encodeToByteArray().size in 8..63) {
                 "manualHotspotPassphrase must be empty or between 8 and 63 characters"
             }
             require(manualHotspotChannel in 0..196) {
@@ -174,7 +175,7 @@ class CarPlayRuntimeConfig(
             }
             require(
                 manualHotspotSecurity == ManualHotspotSecurity.OPEN ||
-                    passphrase.length in 8..63,
+                    passphrase.encodeToByteArray().size in 8..63,
             ) {
                 "A passphrase between 8 and 63 characters is required for secured manual hotspots"
             }

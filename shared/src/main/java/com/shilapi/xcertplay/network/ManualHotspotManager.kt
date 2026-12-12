@@ -59,7 +59,7 @@ class ManualHotspotManager(
         require(expectedSsid.isNotBlank()) { "ssid must not be blank" }
         require('\u0000' !in expectedSsid) { "ssid must not contain U+0000" }
         require('\u0000' !in passphrase) { "passphrase must not contain U+0000" }
-        require(passphrase.isEmpty() || passphrase.length in 8..63) {
+        require(passphrase.isEmpty() || passphrase.encodeToByteArray().size in 8..63) {
             "passphrase must be empty or between 8 and 63 characters"
         }
         require(channel in 0..196) { "channel must be 0 or in 1..196" }

@@ -2360,7 +2360,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 manualHotspotPassphrase.isNotEmpty() ->
                 getString(R.string.password_must_be_empty_when_security_is_open)
             manualHotspotSecurity != ManualHotspotSecurity.OPEN &&
-                manualHotspotPassphrase.length !in 8..63 ->
+                // WPA counts the passphrase in bytes: 22 Chinese characters are 66 bytes.
+                manualHotspotPassphrase.encodeToByteArray().size !in 8..63 ->
                 getString(R.string.wpa2_wpa3_password_must_be_8_63_characters)
             else -> null
         }

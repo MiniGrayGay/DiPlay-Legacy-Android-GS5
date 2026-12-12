@@ -17,7 +17,8 @@ object ManualHotspotValidation {
         ssid.isBlank() -> Error.EMPTY_NAME
         ssid.encodeToByteArray().size > 32 -> Error.LONG_NAME
         '\u0000' in ssid || '\u0000' in passphrase -> Error.INVALID_CHARACTER
-        passphrase.isNotEmpty() && passphrase.length !in 8..63 -> Error.PASSWORD_LENGTH
+        // WPA counts the passphrase in bytes, not characters (a Chinese character is 3 bytes).
+        passphrase.isNotEmpty() && passphrase.encodeToByteArray().size !in 8..63 -> Error.PASSWORD_LENGTH
         else -> null
     }
 
