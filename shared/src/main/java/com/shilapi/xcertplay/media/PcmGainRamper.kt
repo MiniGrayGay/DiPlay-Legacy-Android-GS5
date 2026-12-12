@@ -126,9 +126,12 @@ class PcmGainRamper(
         }
 
         synchronized(lock) {
-            // Only write back ramp state if no concurrent target update re-armed us.
+            // The gain this buffer ended on is where the next ramp starts, even when a slider
+            // moved meanwhile and re-armed the ramp: starting again from the gain this buffer
+            // began with would jump back by however far this buffer had ramped.
+            currentGain = gain
+            // Only write back the remaining ramp if no concurrent target update re-armed us.
             if (remainingRampFrames >= 0 && abs(targetGain - target) < EPSILON) {
-                currentGain = gain
                 remainingRampFrames = remFrames
                 if (remFrames == 0) rampStepPerFrame = 0.0
             }
