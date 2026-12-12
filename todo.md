@@ -6,7 +6,7 @@
 
 ## 能编译、上车测试以后再做
 
-- **16. 每个音频包约 10 次分配**：`shared/.../airplay/AudioStream.kt:116-158`（copyOf / copyOfRange / `wire.copyOf(RTP_HEADER_LEN) + payload`），`shared/.../media/AndroidMediaSink.kt:3072-3092`（`rtp.copyOfRange(12, ...)`），`drainCodec` 每次 `MediaCodec.BufferInfo()`（音频 `:3171`，视频 `:2130`）。建议传 offset/length、复用 BufferInfo。i.MX6 上 GC 可能造成卡顿，收益可能明显；但会碰到解密路径，也是上游最常改的音频代码，要能编译并上车听过再动。
+- **16. 每个音频包约 10 次分配**：`shared/.../airplay/AudioStream.kt:116-158`（copyOf / copyOfRange / `wire.copyOf(RTP_HEADER_LEN) + payload`），`shared/.../media/AndroidMediaSink.kt:3072-3092`（`rtp.copyOfRange(12, ...)`），`drainCodec` 每次 `MediaCodec.BufferInfo()`（音频 `:3171`，视频 `:2130`）。建议传 offset/length、复用 BufferInfo。i.MX6 上 GC 可能造成卡顿，收益可能明显；但会碰到解密路径，也是上游最常改的音频代码，要能编译并上车听过再动。0.5.3.5 起报告里每 30 秒有一条 `Memory:`（含 GC 次数），导出时还附 Dalvik GC 记录，可以先看 GC 频率再决定做不做。
 - **19. 每个音频包都抢 sink 的锁**：`AndroidMediaSink.kt:1201-1215`，`onAudioRtp` 每包调 `@Synchronized audioRenderer()`。建议先无锁查 `audioRenderers`，命中且 format 相同直接返回，没命中再进锁。收益小、改动也小，和第 16 条一起在能测的时候做。
 
 ## 还在从上游 cherry-pick 期间不做

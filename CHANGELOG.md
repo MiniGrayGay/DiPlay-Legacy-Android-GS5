@@ -1,3 +1,13 @@
+# DiPlay 0.5.3.5 — 2026-12-12
+
+- Logging: a `Memory:` line every 30 s with heap, native heap and GC counts; the exported report adds this process's Dalvik GC lines from logcat.
+- Removed output that was always dropped: AirPlay protocol trace, per-package iAP tunnel lines, per-frame USBMUX logcat lines, audio hex dumps.
+- Wired link (#13): USBMUX TCP sequence mismatches, all-zero transfers, early sync-read failures and TLS failure context go into the report.
+- NCM (#12): interface re-select results and skips go into the report; the bulk-out failure line adds the bulk-in age.
+- Calls: a line when a stalled call output starts consuming again; the call audio stats line adds the audio mode. Audio decrypt failures and AirPlay control summaries go into the report.
+
+See [v0.5.3.5 release notes](docs/RELEASE-NOTES-0.5.3.5.md) for details.
+
 # DiPlay 0.5.3.4 — 2026-12-12
 
 - Settings: manual hotspot and existing Wi-Fi passwords are checked as 8-63 UTF-8 bytes, not characters.
