@@ -1,3 +1,15 @@
+# DiPlay 0.5.3.4 — 2026-12-12
+
+- Settings: manual hotspot and existing Wi-Fi passwords are checked as 8-63 UTF-8 bytes, not characters.
+- Audio: a volume change during an unfinished ramp continues from the current gain instead of jumping back.
+- Guangqi: the 19 other head units' reverse-gear broadcasts are no longer registered.
+- Idle worker threads exit after 30 s; the USB permission poll generation is an AtomicInteger.
+- Logging: decoder and decrypt counters at most every 5 s; video recovery at most once a second, with the skipped count.
+- Build: shared native libraries are built for armeabi-v7a only.
+- Remaining review items are listed in `todo.md`.
+
+See [v0.5.3.4 release notes](docs/RELEASE-NOTES-0.5.3.4.md) for details.
+
 # DiPlay 0.5.3.3 — 2026-12-12
 
 - Call downlink: a separate "switch to the communication audio mode during calls" setting, off by default on the Guangqi unit; the microphone fallback no longer rewrites the driver's setting; call playback trimming pauses while the output head is stalled; Opus call backlog and timestamps use the RTP clock.
