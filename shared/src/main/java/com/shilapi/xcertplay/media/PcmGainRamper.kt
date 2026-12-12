@@ -6,17 +6,17 @@ import kotlin.math.abs
 /**
  * Pure PCM16LE per-frame linear gain ramper.
  *
- * Smoothly interpolates between gain changes caused by live Settings volume sliders
- * and CarPlay `duckAudio` / `unduckAudio` commands so transitions never click or pop.
+ * Smoothly interpolates between gain changes caused by live Settings volume sliders so
+ * transitions never click or pop. CarPlay `duckAudio` / `unduckAudio` are not applied here:
+ * ducking on the head unit is done by the audio focus side (announcement and switch ducks), and
+ * the session only logs the phone's duck commands.
  */
 class PcmGainRamper(
     initialVolumePercent: Int = 100,
-    initialDuckGain: Double = 1.0,
 ) {
     private val lock = Any()
     private var userGain: Double = initialVolumePercent.coerceIn(MIN_VOLUME_PERCENT, MAX_VOLUME_PERCENT) / 100.0
-    private var duckGain: Double = initialDuckGain.coerceIn(0.0, 1.0)
-    private var targetGain: Double = userGain * duckGain
+    private var targetGain: Double = userGain
     private var currentGain: Double = targetGain
     private var pendingRampMs: Int = 0
     private var rampStepPerFrame: Double = 0.0
@@ -33,15 +33,8 @@ class PcmGainRamper(
         }
     }
 
-    fun setDuckGain(gain: Double, rampMs: Int = DEFAULT_DUCK_RAMP_MS) {
-        synchronized(lock) {
-            duckGain = gain.coerceIn(0.0, 1.0)
-            updateTargetLocked(rampMs)
-        }
-    }
-
     private fun updateTargetLocked(rampMs: Int) {
-        val nextTarget = userGain * duckGain
+        val nextTarget = userGain
         if (abs(nextTarget - targetGain) < EPSILON && remainingRampFrames == 0 && abs(nextTarget - currentGain) < EPSILON) {
             targetGain = nextTarget
             currentGain = nextTarget
@@ -165,8 +158,6 @@ class PcmGainRamper(
         const val MIN_VOLUME_PERCENT = 0
         const val MAX_VOLUME_PERCENT = 150
         const val DEFAULT_SLIDER_RAMP_MS = 30
-        const val DEFAULT_DUCK_RAMP_MS = 150
-        const val MIN_DUCK_RAMP_MS = 20
         const val MAX_RAMP_MS = 1000
         private const val EPSILON = 1e-6
     }

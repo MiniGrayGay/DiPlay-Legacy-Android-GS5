@@ -65,23 +65,23 @@ class PcmGainRamperTest {
     }
 
     @Test
-    fun duckAndUnduckComposeWithUserVolumeAndRampSmoothly() {
+    fun boostedVolumeRampsDownAndBackSmoothly() {
         val ramper = PcmGainRamper(initialVolumePercent = 120)
         assertEquals(1.2, ramper.currentGain(), 1e-4)
 
-        // Duck to 0.2 over 50 ms (2400 frames at 48 kHz) -> target = 0.24
-        ramper.setDuckGain(0.2, rampMs = 50)
-        val duckBuf = constantStereoPcm(2500, 10_000)
-        ramper.processPcm16(duckBuf, 0, duckBuf.size, sampleRate = 48_000, channels = 2)
+        // Down to 24% over 50 ms (2400 frames at 48 kHz).
+        ramper.setUserVolumePercent(24, rampMs = 50)
+        val downBuf = constantStereoPcm(2500, 10_000)
+        ramper.processPcm16(downBuf, 0, downBuf.size, sampleRate = 48_000, channels = 2)
         assertEquals(0.24, ramper.currentGain(), 1e-4)
-        assertEquals(2400, readSample(duckBuf, 2499 * 2).toInt())
+        assertEquals(2400, readSample(downBuf, 2499 * 2).toInt())
 
-        // Unduck back to 1.0 over 50 ms -> target = 1.20
-        ramper.setDuckGain(1.0, rampMs = 50)
-        val unduckBuf = constantStereoPcm(2500, 10_000)
-        ramper.processPcm16(unduckBuf, 0, unduckBuf.size, sampleRate = 48_000, channels = 2)
+        // Back up to 120% over 50 ms.
+        ramper.setUserVolumePercent(120, rampMs = 50)
+        val upBuf = constantStereoPcm(2500, 10_000)
+        ramper.processPcm16(upBuf, 0, upBuf.size, sampleRate = 48_000, channels = 2)
         assertEquals(1.2, ramper.currentGain(), 1e-4)
-        assertEquals(12_000, readSample(unduckBuf, 2499 * 2).toInt())
+        assertEquals(12_000, readSample(upBuf, 2499 * 2).toInt())
     }
 
     @Test
