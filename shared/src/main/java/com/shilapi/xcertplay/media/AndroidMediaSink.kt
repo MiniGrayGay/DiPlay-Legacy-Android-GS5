@@ -2428,7 +2428,14 @@ private class AudioRenderer(
                 AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
                 AudioCodecKind.LPCM -> Unit
             }
-            createTrack()
+            if (!createTrack()) {
+                // Without a track every packet would be decoded and thrown away for the whole
+                // stream, with stats that look like a running renderer. Stop and say so once.
+                runCatching { report("Audio: renderer stopped; no usable AudioTrack audioType=${format.audioType} " +
+                    "rate=${format.sampleRate} channels=${format.channels}") }
+                running = false
+                return
+            }
             diagnosticStage = "focus"
             requestAudioFocus()
             while (running) {
@@ -2691,7 +2698,8 @@ private class AudioRenderer(
         return null
     }
 
-    private fun createTrack() {
+    /** False when no AudioTrack could be built for this format; the renderer then stops. */
+    private fun createTrack(): Boolean {
         diagnosticStage = "track-buffer-size"
         val encoding = AndroidAudioFormat.ENCODING_PCM_16BIT
         val channelMask = if (format.channels >= 2) AndroidAudioFormat.CHANNEL_OUT_STEREO
@@ -2702,7 +2710,7 @@ private class AudioRenderer(
             runCatching { report("Audio: track unavailable api=${Build.VERSION.SDK_INT} stage=$diagnosticStage " +
                 "audioType=${format.audioType} codec=${format.codec} rate=${format.sampleRate} " +
                 "channels=${format.channels} minBufferResult=$minBuffer") }
-            return
+            return false
         }
         val selection = mappedSelection()
         mappedChannel = selection.channel
@@ -2789,6 +2797,13 @@ private class AudioRenderer(
                 },
             )
         }
+        if (built.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { report("Audio: track unavailable api=${Build.VERSION.SDK_INT} stage=track-init " +
+                "audioType=${format.audioType} rate=${format.sampleRate} channels=${format.channels} " +
+                "route=$routeLabel state=${built.state}") }
+            runCatching { built.release() }
+            return false
+        }
         track = built
         // Port of upstream #797: listen for the call track being routed to the earpiece
         // (some phone-chip head units do this; nobody hears it in a car). API 24+ only,
@@ -2845,6 +2860,7 @@ private class AudioRenderer(
                 "streamOverride=$streamOverride " +
                 "focus=${if (audioFocusEnabled) "on" else "off"}",
         )
+        return true
     }
 
     /** 0 uses usage-based routing; 1–20 attempt legacy stream types supported by the head unit. */
