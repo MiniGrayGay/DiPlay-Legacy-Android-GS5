@@ -511,9 +511,10 @@ class AirPlaySession(
                         "airplay rx ${request.method} ${request.path} cseq=$cseq body=${request.body.size}",
                         showInDebugOverlay,
                     )
+                    // The "body=" line above is dropped by DiagnosticRedactor before the report; this
+                    // redactor-safe line is the one that reaches it (it was logcat-only).
                     if (showInDebugOverlay) debugLog(
                         AirPlayControlDiagnostics.request(request.method, request.path, request.body.size),
-                        false,
                     )
                     val response = try {
                         handle(request)
@@ -542,7 +543,6 @@ class AirPlaySession(
                     )
                     if (showInDebugOverlay) debugLog(
                         "airplay control response status=${response.status ?: 200} contentBytes=${response.body.size}",
-                        false,
                     )
                     val wire = RtspMessage.buildResponse(request, response)
                     output.write(cipher?.encrypt(wire) ?: wire)
