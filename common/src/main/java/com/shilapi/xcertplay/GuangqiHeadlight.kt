@@ -124,10 +124,7 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
                 null
             }
             if (lampsOn == null) {
-                if (gen == generation.get() && misses.miss()) {
-                    Log.w(TAG, "no headlight reading in $MISSES_BEFORE_LOG tries in a row; " +
-                        "day/night not sent to the phone, DiPlay stays dark")
-                }
+                if (gen == generation.get() && misses.miss()) Log.w(TAG, missMessage(lastNight))
                 return@scheduleWithFixedDelay
             }
             deliver(gen, lampsOn, unlessPushed = untilFirstReading)
@@ -153,6 +150,17 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
             onNight?.invoke(lampsOn)
         }
     }
+
+    /**
+     * The one log line for [MISSES_BEFORE_LOG] misses. With no reading yet nothing has gone to the
+     * phone and DiPlay is dark; after one, the last reading stays and no change is sent.
+     */
+    internal fun missMessage(last: Boolean?): String =
+        "no headlight reading in $MISSES_BEFORE_LOG tries in a row; " + if (last == null) {
+            "none yet, so day/night is not sent to the phone and DiPlay stays dark"
+        } else {
+            "keeping the last one (headlights ${if (last) "on" else "off"}), nothing new is sent to the phone"
+        }
 
     /**
      * Low beam or high beam. Fields: back fog, hazard, front fog, high beam, left cornering, low beam.

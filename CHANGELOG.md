@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.11 — 2026-12-15
+
+- Day/night on the Guangqi GS5: the log line after five missed headlight reads no longer says "DiPlay stays dark" when a reading was already seen. Before any reading it still says nothing is sent to the phone and DiPlay stays dark; after one it says the last reading is kept and nothing new is sent. Behaviour is unchanged.
+
 # DiPlay 0.5.3.10 — 2026-12-15
 
 - Day/night on the Guangqi GS5, Automatic: when the headlights (type 13) cannot be read, nothing is sent to the iPhone and DiPlay stays dark. Design point: DiPlay is dark by design and does not follow the phone's appearance, so with no lamp reading there is nothing to report. Before, the fallback sent the system value, which is day on this unit. Five failed reads in a row are logged once; the report gets a `THEME_DIAGNOSTIC skip … reason=no-headlight-reading` line. After subscribing, the current packet is read once a second until a reading or a push arrives, instead of once. The first reading is sent at once, without the switch delay.

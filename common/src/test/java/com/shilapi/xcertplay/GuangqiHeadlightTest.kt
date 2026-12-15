@@ -55,4 +55,10 @@ class GuangqiHeadlightTest {
         repeat(4) { assertFalse(misses.miss()) }
         assertTrue(misses.miss())
     }
+
+    @Test fun theMissLineSaysWhetherAReadingWasEverSeen() {
+        assertTrue(GuangqiHeadlight.missMessage(null).contains("DiPlay stays dark"))
+        assertTrue(GuangqiHeadlight.missMessage(false).contains("keeping the last one (headlights off)"))
+        assertFalse(GuangqiHeadlight.missMessage(true).contains("stays dark"))
+    }
 }
