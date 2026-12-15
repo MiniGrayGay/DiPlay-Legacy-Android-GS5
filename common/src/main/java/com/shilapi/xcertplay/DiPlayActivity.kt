@@ -1084,7 +1084,7 @@ class DiPlayActivity : ComponentActivity() {
         renderSections(content, SettingsInformationArchitecture.sectionsByCategory.getValue(SettingsCategory.DISPLAY))
     }
 
-    private fun nightModeLabels() = CarPlayNightMode.entries.map { mode ->
+    private fun nightModeLabels(modes: List<CarPlayNightMode>) = modes.map { mode ->
         getString(when (mode) {
             CarPlayNightMode.SYSTEM -> R.string.carplay_night_system
             CarPlayNightMode.AMBIENT -> R.string.carplay_night_ambient
@@ -1095,8 +1095,8 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     private fun appearanceControl(parent: LinearLayout) {
-        val modes = CarPlayNightMode.entries
-        choice(parent, getString(R.string.carplay_night_mode), nightModeLabels(),
+        val modes = GuangqiHiddenSettings.nightModes
+        choice(parent, getString(R.string.carplay_night_mode), nightModeLabels(modes),
             modes.indexOf(AirPlayPersistence.loadCarPlayNightMode(this)), reconnects = false) { index ->
             AirPlayPersistence.saveCarPlayNightMode(this, modes[index])
         }
@@ -1389,7 +1389,7 @@ class DiPlayActivity : ComponentActivity() {
         if (settingsSectionFilter?.contains(SettingsSection.CAR_HOTSPOT) != false) carHotspotSettings(content)
         filteredSection(content, SettingsSection.DISPLAY_AND_PERFORMANCE,
             getString(R.string.display_and_performance), R.drawable.ic_dp_display) { card ->
-            val nightModes = CarPlayNightMode.entries
+            val nightModes = GuangqiHiddenSettings.nightModes
             val nightMode = AirPlayPersistence.loadCarPlayNightMode(this)
             val ambientControls = column().apply {
                 visibility = if (nightMode == CarPlayNightMode.AMBIENT) View.VISIBLE else View.GONE
@@ -1400,7 +1400,7 @@ class DiPlayActivity : ComponentActivity() {
             choice(
                 card,
                 getString(R.string.carplay_night_mode),
-                nightModeLabels(),
+                nightModeLabels(nightModes),
                 nightModes.indexOf(nightMode),
                 reconnects = false,
             ) { index ->
