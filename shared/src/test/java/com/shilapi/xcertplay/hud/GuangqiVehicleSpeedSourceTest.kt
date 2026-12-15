@@ -33,6 +33,14 @@ class GuangqiVehicleSpeedSourceTest {
         assertNull(GuangqiVehicleSpeedSource.gear(reply(0, 1, 10, 0, 0, 0, 20)))
     }
 
+    @Test fun pushFieldsSkipThePowerAlarmFlag() {
+        assertEquals(42, GuangqiVehicleSpeedSource.speedKmh(intArrayOf(42)))
+        assertEquals(VehicleGear.DRIVE, GuangqiVehicleSpeedSource.gear(intArrayOf(0, 12)))
+        assertEquals(VehicleGear.NEUTRAL, GuangqiVehicleSpeedSource.gear(intArrayOf(1, 15)))
+        assertNull(GuangqiVehicleSpeedSource.speedKmh(intArrayOf(400)))
+        assertNull(GuangqiVehicleSpeedSource.gear(intArrayOf(0)))
+    }
+
     @Test fun speedFollowsTheTypeId() {
         assertEquals(42, GuangqiVehicleSpeedSource.speedKmh(reply(0, 1, 5, 42)))
         assertEquals(0, GuangqiVehicleSpeedSource.speedKmh(reply(0, 1, 5, 0)))

@@ -1,26 +1,27 @@
 package com.shilapi.xcertplay
 
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.util.Log
+import com.shilapi.xcertplay.hud.GuangqiVehicleUpdates
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Ambient day/night for the Guangqi GS5, which has no [android.hardware.Sensor.TYPE_LIGHT].
  *
- * Polls `IVehicleManager.getDefinedPacket(13)` (`LightStatus`). Night while the low beam or the
- * high beam is on. The reply is `[noException][hasPacket][typeId]` and then the booleans in DEX
- * alphabetical order, each as an int. There is no stalk position in this packet.
+ * Subscribes to `LightStatus` (type 13). Night while the low beam or the high beam is on.
+ * A push is `[hasPacket][typeId][fields...]`; the one-shot current value still uses
+ * `getDefinedPacket`. Subscription is on change, so the current packet is read once after
+ * registering. If registration fails, this falls back to reading that packet once a second.
+ * There is no stalk position in this packet.
  */
 internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
     private const val TAG = "DiPlay-GQ-Light"
-    private const val IFACE_VEHICLE = "android.vehicle.IVehicleManager"
-    private const val CODE_GET_PACKET = 7
     internal const val TYPE_LIGHT = 13
     private const val POLL_MS = 1_000L
 
@@ -32,10 +33,12 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
         private set
 
     private val generation = AtomicInteger()
+    private val sawPush = AtomicBoolean(false)
+    private val gate = Any()
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var onNight: ((Boolean) -> Unit)? = null
+    private var updates: GuangqiVehicleUpdates? = null
     private var executor: ScheduledExecutorService? = null
-    private var binder: IBinder? = null
     private var logged = false
     /** Reading already given to the current listener. Reset on start so a steady lamp state is sent again. */
     private var delivered: Boolean? = null
@@ -44,39 +47,85 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
 
     override fun startNight(onNight: (Boolean) -> Unit): Boolean {
         stop()
-        val vehicle = vehicleBinder()
-        if (vehicle == null) {
+        if (GuangqiVehicleUpdates.service() == null) {
             Log.w(TAG, "vehicle service not available")
             return false
         }
-        val gen = generation.incrementAndGet()
-        binder = vehicle
+        val gen = synchronized(gate) { generation.incrementAndGet() }
         this.onNight = onNight
         logged = false
         delivered = null
-        executor = Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "diplay-gq-light").apply { isDaemon = true }
-        }.also { it.scheduleWithFixedDelay({ poll(gen) }, 0, POLL_MS, TimeUnit.MILLISECONDS) }
+        sawPush.set(false)
+        val created = GuangqiVehicleUpdates(intArrayOf(TYPE_LIGHT)) { type, fields ->
+            if (type != TYPE_LIGHT || gen != generation.get()) return@GuangqiVehicleUpdates
+            val lampsOn = lampsFromFields(fields) ?: return@GuangqiVehicleUpdates
+            sawPush.set(true)
+            deliver(gen, lampsOn)
+        }
+        updates = created
+        Thread({
+            val subscribed = created.start()
+            if (gen != generation.get()) {
+                created.stop()
+                return@Thread
+            }
+            if (!subscribed) {
+                Log.w(TAG, "headlight subscribe failed, polling")
+                startPoll(gen)
+                return@Thread
+            }
+            val initial = created.read(TYPE_LIGHT)?.let { lampsFromFields(it) }
+            main.post {
+                if (gen != generation.get() || sawPush.get() || initial == null) return@post
+                deliver(gen, initial)
+            }
+        }, "diplay-gq-light").apply { isDaemon = true }.start()
         return true
     }
 
     override fun stop() {
-        generation.incrementAndGet()
-        onNight = null
-        binder = null
-        executor?.shutdown()
-        executor = null
+        val created: GuangqiVehicleUpdates?
+        val running: ScheduledExecutorService?
+        synchronized(gate) {
+            generation.incrementAndGet()
+            onNight = null
+            created = updates
+            updates = null
+            running = executor
+            executor = null
+        }
+        created?.stop()
+        running?.shutdown()
     }
 
-    private fun poll(gen: Int) {
-        val vehicle = binder ?: return
-        val lampsOn = try {
-            readHeadlights(vehicle)
-        } catch (e: Exception) {
-            Log.w(TAG, "headlight read failed", e)
-            null
-        } ?: return
-        if (gen != generation.get()) return
+    private fun startPoll(gen: Int) {
+        val vehicle = GuangqiVehicleUpdates.service() ?: return
+        val running = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "diplay-gq-light-poll").apply { isDaemon = true }
+        }
+        synchronized(gate) {
+            if (gen != generation.get()) {
+                running.shutdown()
+                return
+            }
+            executor = running
+        }
+        try {
+            running.scheduleWithFixedDelay({
+            val lampsOn = try {
+                GuangqiVehicleUpdates.readPacket(vehicle, TYPE_LIGHT)?.let { lampsFromFields(it) }
+            } catch (e: Exception) {
+                Log.w(TAG, "headlight read failed", e)
+                null
+            } ?: return@scheduleWithFixedDelay
+            deliver(gen, lampsOn)
+            }, 0, POLL_MS, TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            Log.w(TAG, "headlight poll did not start", e)
+        }
+    }
+
+    private fun deliver(gen: Int, lampsOn: Boolean) {
         main.post {
             if (gen != generation.get() || lampsOn == delivered) return@post
             delivered = lampsOn
@@ -89,40 +138,21 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
         }
     }
 
-    private fun readHeadlights(vehicle: IBinder): Boolean? {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(IFACE_VEHICLE)
-            data.writeInt(TYPE_LIGHT)
-            vehicle.transact(CODE_GET_PACKET, data, reply, 0)
-            return headlightsOn(reply)
-        } finally {
-            data.recycle()
-            reply.recycle()
-        }
-    }
-
-    private fun vehicleBinder(): IBinder? = try {
-        val sm = Class.forName("android.os.ServiceManager")
-        sm.getMethod("getService", String::class.java).invoke(null, "vehicle") as? IBinder
-    } catch (e: Exception) {
-        Log.w(TAG, "ServiceManager reflection failed", e)
-        null
+    /**
+     * Low beam or high beam. Fields: back fog, hazard, front fog, high beam, left cornering, low beam.
+     */
+    internal fun lampsFromFields(fields: IntArray): Boolean? {
+        if (fields.size <= 5) return null
+        return fields[3] != 0 || fields[5] != 0
     }
 
     /**
      * Low beam or high beam from a `getDefinedPacket(13)` reply.
-     * Fields: back fog, hazard, front fog, high beam, left cornering, low beam.
      */
     internal fun headlightsOn(reply: Parcel): Boolean? {
         if (reply.readInt() != 0) return null
         if (reply.readInt() == 0) return null
         if (reply.readInt() != TYPE_LIGHT) return null
-        repeat(3) { reply.readInt() }
-        val high = reply.readInt() != 0
-        reply.readInt()
-        val low = reply.readInt() != 0
-        return high || low
+        return lampsFromFields(IntArray(6) { reply.readInt() })
     }
 }

@@ -19,6 +19,13 @@ class GuangqiHeadlightTest {
         setDataPosition(0)
     }
 
+    @Test fun pushFieldsUseTheSameBeamIndexes() {
+        assertEquals(true, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 0, 0, 0, 1, 0, 0)))
+        assertEquals(true, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 0, 1, 0, 0, 0, 0)))
+        assertEquals(false, GuangqiHeadlight.lampsFromFields(intArrayOf(1, 1, 1, 0, 1, 0, 0, 1)))
+        assertNull(GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 1)))
+    }
+
     @Test fun eitherBeamIsNight() {
         // noException, hasPacket, type, back fog, hazard, front fog, high, left corner, low
         assertTrue(GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 0, 0, 0, 0, 0, 1)) == true)

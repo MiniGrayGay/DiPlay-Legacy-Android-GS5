@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.9 — 2026-12-15
+
+- Headlights and vehicle speed subscribe to `IVehicleManager` instead of polling. Each still reads the current packet once, because a subscription reports changes. A steady speed is repeated into the once-a-second `$PASCD` sentence. If registration fails, both fall back to polling.
+
 # DiPlay 0.5.3.8 — 2026-12-15
 
 - CarPlay day/night on the Guangqi GS5 can follow the headlights. Low beam or high beam on is night (`LightStatus`, type 13). The choice reuses the ambient setting, is labeled Automatic (自动), and is the default when none is stored. The lux threshold stays hidden. Other head units still use the light sensor.
