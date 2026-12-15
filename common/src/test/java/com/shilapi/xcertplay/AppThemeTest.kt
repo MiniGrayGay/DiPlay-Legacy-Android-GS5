@@ -39,6 +39,11 @@ class AppThemeTest {
         assertTrue(dark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, null, headlightNight = null))
     }
 
+    @Test fun guangqiAmbientStaysDarkWithoutAReadingWhateverTheSystemSays() {
+        assertTrue(AppTheme.resolveDark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, schedule, false, 12 * 60,
+            headlightNight = null, followHeadlights = true))
+    }
+
     @Test fun automaticStaysDarkWhenTheHeadUnitReportsNoNightMode() {
         assertTrue(dark(AppTheme.AUTO, CarPlayNightMode.SYSTEM, null))
     }

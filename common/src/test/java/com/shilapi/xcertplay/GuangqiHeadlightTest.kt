@@ -42,4 +42,17 @@ class GuangqiHeadlightTest {
         assertNull(GuangqiHeadlight.headlightsOn(reply(0, 1, 5, 1, 0, 0, 1, 0, 1)))
         assertNull(GuangqiHeadlight.headlightsOn(reply(-1, 1, 13, 0, 0, 0, 1, 0, 1)))
     }
+
+    @Test fun missesAreLoggedOnceAfterFiveInARow() {
+        val misses = MissedReadings(GuangqiHeadlight.MISSES_BEFORE_LOG)
+        assertEquals(5, GuangqiHeadlight.MISSES_BEFORE_LOG)
+        repeat(4) { assertFalse(misses.miss()) }
+        assertTrue(misses.miss())
+        repeat(20) { assertFalse(misses.miss()) }
+        assertEquals(25, misses.reading())
+        repeat(4) { assertFalse(misses.miss()) }
+        assertEquals(0, misses.reading())
+        repeat(4) { assertFalse(misses.miss()) }
+        assertTrue(misses.miss())
+    }
 }

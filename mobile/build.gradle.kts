@@ -60,8 +60,8 @@ android {
         multiDexEnabled = true
         multiDexKeepProguard = file("multidex-config.pro")
         testInstrumentationRunner = "com.shilapi.xcertplay.T3LegacyInstrumentation"
-        versionCode = 198
-        versionName = "0.5.3.9"
+        versionCode = 199
+        versionName = "0.5.3.10"
 
         ndk {
             abiFilters += "armeabi-v7a"

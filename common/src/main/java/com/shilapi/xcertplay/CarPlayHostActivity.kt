@@ -3344,6 +3344,11 @@ class CarPlayHostActivity : ComponentActivity() {
         val session = activeAirPlaySession
         val night = nightModeController.night
         darkMode = night
+        if (!nightModeController.reportable) {
+            // GS5 Automatic with no headlight reading: DiPlay stays dark and the phone is told nothing.
+            appendLog("THEME_DIAGNOSTIC skip source=${source.label} reason=no-headlight-reading")
+            return
+        }
         if (session == null) {
             appendLog("THEME_DIAGNOSTIC request source=${source.label} applied=${if (night) "dark" else "light"} sessionActive=false")
             return
