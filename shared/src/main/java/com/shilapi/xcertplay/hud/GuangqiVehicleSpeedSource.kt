@@ -178,14 +178,18 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
         return gear(intArrayOf(reply.readInt(), reply.readInt()))
     }
 
-    /** Gear from PowerInfo fields. The alarm flag sorts before `m_byteGear`. */
+    /**
+     * Gear from PowerInfo fields. The alarm flag sorts before `m_byteGear`. The GS5 lever is P R N D S,
+     * with no L: 10 shows for about 100 ms while the lever moves (captures 2026-10, N→10→D, N→10→R),
+     * so it reads as unknown and the last gear is kept.
+     */
     internal fun gear(fields: IntArray): VehicleGear? {
         if (fields.size < 2) return null
         return when (fields[1]) {
             13 -> VehicleGear.PARK
             14 -> VehicleGear.REVERSE
             15 -> VehicleGear.NEUTRAL
-            10, 11, 12 -> VehicleGear.DRIVE // L, S, D
+            11, 12 -> VehicleGear.DRIVE // S, D
             else -> null
         }
     }

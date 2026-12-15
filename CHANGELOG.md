@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.12 — 2026-12-15
+
+- Gear on the Guangqi GS5: PowerInfo gear value 10 is no longer read as L (drive). The lever is P R N D S with no L; in-car captures show 10 for about 100 ms while the lever moves between gears (N→10→D, N→10→R). It now reads as unknown, so the last gear is kept and the `$PASCD` gear letter no longer flips to D for a moment on the way to R or N.
+
 # DiPlay 0.5.3.11 — 2026-12-15
 
 - Day/night on the Guangqi GS5: the log line after five missed headlight reads no longer says "DiPlay stays dark" when a reading was already seen. Before any reading it still says nothing is sent to the phone and DiPlay stays dark; after one it says the last reading is kept and nothing new is sent. Behaviour is unchanged.

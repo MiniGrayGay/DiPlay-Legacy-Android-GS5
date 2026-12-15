@@ -29,8 +29,14 @@ class GuangqiVehicleSpeedSourceTest {
     }
 
     @Test fun theTypeIdIsNotTakenForTheGear() {
-        // Reading the gear one int early returns the type id 10 (L); the alarm flag must be skipped.
+        // Reading the gear one int early returns the type id 10; the alarm flag must be skipped.
         assertNull(GuangqiVehicleSpeedSource.gear(reply(0, 1, 10, 0, 0, 0, 20)))
+    }
+
+    @Test fun theLeverInMotionIsNotAGear() {
+        // 2026-10-27 capture: 10 for ~100 ms between gears; the lever has no L.
+        assertNull(GuangqiVehicleSpeedSource.gear(intArrayOf(0, 10)))
+        assertNull(GuangqiVehicleSpeedSource.gear(reply(0, 1, 10, 0, 10, 0, 20)))
     }
 
     @Test fun pushFieldsSkipThePowerAlarmFlag() {
