@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.6 — 2026-12-15
+
+- Settings on the Guangqi GS5: rows that do nothing on this unit are hidden: picture-in-picture and split-screen adaptation, CarPlay in split screen, CarPlay rotation and its square picture, right-hand drive, the car hotspot group, smooth video, advanced audio channel mapping, the audio sample rate, and the media and navigation audio streams. Stored values and the code that reads them are unchanged (`GuangqiHiddenSettings`).
+
 # DiPlay 0.5.3.5 — 2026-12-12
 
 - Logging: a `Memory:` line every 30 s with heap, native heap and GC counts; the exported report adds this process's Dalvik GC lines from logcat.

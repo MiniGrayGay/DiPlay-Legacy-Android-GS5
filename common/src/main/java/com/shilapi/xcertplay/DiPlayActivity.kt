@@ -1300,7 +1300,7 @@ class DiPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.settings_gesture_fingers_hint), 14, MUTED).apply {
                 setPadding(0, dp(10), 0, 0)
             })
-            toggle(card, getString(R.string.right_hand_drive), getString(R.string.place_carplay_s_controls_closer_to_the_driver), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it); markReconnectNeeded() }
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.right_hand_drive), getString(R.string.place_carplay_s_controls_closer_to_the_driver), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it); markReconnectNeeded() }
         }
         filteredSection(content, SettingsSection.CONNECTION_SETUP,
             getString(R.string.connection_setup), R.drawable.ic_dp_connection) { card ->
@@ -1474,7 +1474,7 @@ class DiPlayActivity : ComponentActivity() {
             ) { label, checked, onChanged ->
                 toggle(card, getString(label), getString(R.string.hide_the_car_s_system_bars_while_carplay_is_open), checked, save = onChanged)
             }
-            toggle(card, getString(R.string.adapt_pip_resolution), getString(R.string.adapt_pip_resolution_description), AirPlayPersistence.loadAdaptPipResolution(this)) {
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.adapt_pip_resolution), getString(R.string.adapt_pip_resolution_description), AirPlayPersistence.loadAdaptPipResolution(this)) {
                 AirPlayPersistence.saveAdaptPipResolution(this, it)
             }
             card.addView(button("${getString(R.string.settings_interface_size)} · ${InterfaceSize.displayName(this, InterfaceSize.preference(this))}", false) {
@@ -1499,12 +1499,12 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveDockBarRefront(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.split_screen_areas), getString(R.string.split_screen_areas_description),
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.split_screen_areas), getString(R.string.split_screen_areas_description),
                 SplitScreenSettings.enabled(this)) {
                 SplitScreenSettings.setEnabled(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.carplay_rotation), getString(R.string.carplay_rotation_description),
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.carplay_rotation), getString(R.string.carplay_rotation_description),
                 CarPlayRotation.enabled(this)) {
                 CarPlayRotation.setEnabled(this, it)
                 render()
@@ -1519,7 +1519,7 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.loadLegacyReverseColdStart(this)) { enabled ->
                 AirPlayPersistence.saveLegacyReverseColdStart(this, enabled)
             }
-            if (CarPlayRotation.enabled(this)) {
+            if (!GuangqiHiddenSettings.active && CarPlayRotation.enabled(this)) {
                 val pictures = CarPlayRotation.Picture.entries
                 choice(card, getString(R.string.carplay_rotation_picture), listOf(
                     getString(R.string.carplay_rotation_smoother),
@@ -1534,7 +1534,7 @@ class DiPlayActivity : ComponentActivity() {
         filteredSection(content, SettingsSection.ADVANCED_MEDIA,
             getString(R.string.settings_advanced_media), R.drawable.ic_dp_advanced) { card ->
             toggle(card, getString(R.string.efficient_video), getString(R.string.use_hevc_leave_off_for_the_widest_head_unit_compatibility), AirPlayPersistence.loadHevcEnabled(this)) { AirPlayPersistence.saveHevcEnabled(this, it); markReconnectNeeded() }
-            if (AirPlayPersistence.smoothVideoSupported()) {
+            if (AirPlayPersistence.smoothVideoSupported() && !GuangqiHiddenSettings.active) {
                 toggle(card, getString(R.string.smooth_video), getString(R.string.smooth_video_description),
                     AirPlayPersistence.loadSmoothVideo(this)) {
                     AirPlayPersistence.saveSmoothVideo(this, it)
@@ -1598,7 +1598,7 @@ class DiPlayActivity : ComponentActivity() {
                     standing.setEnabled(this, it)
                 }
             }
-            if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
+            if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping) && !GuangqiHiddenSettings.active) {
                 toggle(card, getString(R.string.advanced_audio_channel_mapping),
                     getString(R.string.use_usage_content_type_routing_instead_of_stream_type),
                     AirPlayPersistence.loadAdvancedAudioChannelMapping(this)) {
@@ -1709,8 +1709,10 @@ class DiPlayActivity : ComponentActivity() {
             getString(R.string.car_button_in_carplay), R.drawable.ic_dp_car) { card -> carButtonCard = card; carButtonControls(card) }
         filteredSection(content, SettingsSection.AUDIO_ROUTING,
             getString(R.string.audio_routing), R.drawable.ic_dp_audio) { card ->
-            mediaChannelControl(card)
-            navigationChannelControl(card)
+            if (!GuangqiHiddenSettings.active) {
+                mediaChannelControl(card)
+                navigationChannelControl(card)
+            }
             // Issues #253/#263 & IL0HDR: live 4-channel PCM volume sliders with +/- quick steps.
             val pushLiveVolumes = {
                 com.shilapi.xcertplay.media.AndroidMediaSink.updateActiveStreamVolumes(
@@ -1744,23 +1746,25 @@ class DiPlayActivity : ComponentActivity() {
                 bufferPresets.indexOf(AirPlayPersistence.loadMediaBufferMillis(this)).coerceAtLeast(0)) {
                 AirPlayPersistence.saveMediaBufferMillis(this, bufferPresets[it])
             }
-            val sampleRates = AirPlayPersistence.AUDIO_SAMPLE_RATES
-            choice(
-                card,
-                getString(R.string.settings_audio_sample_rate),
-                listOf(
-                    getString(R.string.settings_audio_sample_rate_48000),
-                    getString(R.string.settings_audio_sample_rate_44100),
-                ),
-                sampleRates.indexOf(AirPlayPersistence.loadAudioSampleRate(this)).coerceAtLeast(0),
-                reconnects = false,
-            ) { index ->
-                AirPlayPersistence.saveAudioSampleRate(this, sampleRates[index])
-                markReconnectNeeded()
+            if (!GuangqiHiddenSettings.active) {
+                val sampleRates = AirPlayPersistence.AUDIO_SAMPLE_RATES
+                choice(
+                    card,
+                    getString(R.string.settings_audio_sample_rate),
+                    listOf(
+                        getString(R.string.settings_audio_sample_rate_48000),
+                        getString(R.string.settings_audio_sample_rate_44100),
+                    ),
+                    sampleRates.indexOf(AirPlayPersistence.loadAudioSampleRate(this)).coerceAtLeast(0),
+                    reconnects = false,
+                ) { index ->
+                    AirPlayPersistence.saveAudioSampleRate(this, sampleRates[index])
+                    markReconnectNeeded()
+                }
+                card.addView(label(getString(R.string.settings_audio_sample_rate_description), 14, MUTED).apply {
+                    setPadding(0, dp(4), 0, dp(8))
+                })
             }
-            card.addView(label(getString(R.string.settings_audio_sample_rate_description), 14, MUTED).apply {
-                setPadding(0, dp(4), 0, dp(8))
-            })
         }
         filteredSection(content, SettingsSection.LOCATION,
             getString(R.string.location), R.drawable.ic_dp_navigation) { card ->
@@ -1976,6 +1980,7 @@ class DiPlayActivity : ComponentActivity() {
     private fun carHotspotSettings(parent: LinearLayout) {
         if (AirPlayPersistence.loadWirelessHotspotMode(this) != WirelessHotspotMode.MANUAL) return
         if (!CarHotspotSetup.isDirectHotspotSupported(this)) return
+        if (GuangqiHiddenSettings.active) return
         val title = if (CarHotspotSetup.isLegacyEcarxHeadUnit(this)) {
             getString(R.string.settings_ecarx_hotspot_title)
         } else {
