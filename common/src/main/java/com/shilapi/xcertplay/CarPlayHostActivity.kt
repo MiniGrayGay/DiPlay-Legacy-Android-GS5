@@ -733,6 +733,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private var restartGeneration = 0
     private var reconnectScheduled = false
     private var sessionLog: SessionLogFile? = null
+    /** Headlight, speed and gear lines into [sessionLog]; cleared on destroy so the activity is not held. */
+    private val vehicleLogSink: (String) -> Unit = { appendLog(it) }
     private var gestureFingerCount = 3
     private var settingsGestureHint: TextView? = null
     private var gestureSequenceActive = false
@@ -1842,6 +1844,9 @@ class CarPlayHostActivity : ComponentActivity() {
         fallbackVideoView = null
         fallbackVideoBounds = null
         surfaceBaselineView = null
+        if (com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink === vehicleLogSink) {
+            com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink = null
+        }
         sessionLog?.append("Activity destroyed")
         sessionLog?.close()
         if (crashDiagnosticLog === sessionLog) crashDiagnosticLog = null
@@ -4825,6 +4830,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         sessionLog = activeLog
         crashDiagnosticLog = activeLog
+        com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink = vehicleLogSink
     }
 
     /**

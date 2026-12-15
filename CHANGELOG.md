@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.13 — 2026-12-15
+
+- Logs on the Guangqi GS5: the headlight, speed and gear lines now also go into the exported `diplay.log`, not only logcat, prefixed `Vehicle: [tag]`. Headlights: subscribed or subscribe failed, the one line after five missed reads, reading back after misses, the first on/off, vehicle service missing. Speed: subscribed, polling, stopped, subscribe failed, first speed, each gear change. A failed `IVehicleManager` subscribe is written too. Per-read failures stay in logcat only, so a read failing once a second does not fill the file.
+
 # DiPlay 0.5.3.12 — 2026-12-15
 
 - Gear on the Guangqi GS5: PowerInfo gear value 10 is no longer read as L (drive). The lever is P R N D S with no L; in-car captures show 10 for about 100 ms while the lever moves between gears (N→10→D, N→10→R). It now reads as unknown, so the last gear is kept and the `$PASCD` gear letter no longer flips to D for a moment on the way to R or N.

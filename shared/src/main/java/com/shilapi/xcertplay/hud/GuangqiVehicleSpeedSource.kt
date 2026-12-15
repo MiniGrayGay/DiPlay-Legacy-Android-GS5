@@ -2,7 +2,6 @@ package com.shilapi.xcertplay.hud
 
 import android.os.Parcel
 import android.os.SystemClock
-import android.util.Log
 import com.shilapi.xcertplay.transport.VehicleGear
 import com.shilapi.xcertplay.transport.VehicleSpeedReading
 import com.shilapi.xcertplay.transport.VehicleSpeedSample
@@ -73,7 +72,7 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
             }
         }
         if (!created.start()) {
-            Log.w(TAG, "speed subscribe failed, polling")
+            GuangqiVehicleLog.w(TAG, "speed subscribe failed, polling")
             synchronized(this) {
                 if (session != current) return
                 startPollLocked()
@@ -90,7 +89,7 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
             updates = created
             if (!sawGear) powerFields?.let { gear(it) }?.let { noteGearLocked(it) }
             if (!sawSpeed) speedFields?.let { speedKmh(it) }?.let { noteSpeedLocked(it) }
-            Log.i(TAG, "vehicle speed subscribed")
+            GuangqiVehicleLog.i(TAG, "vehicle speed subscribed")
         }
     }
 
@@ -105,7 +104,7 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
         }
         created?.stop()
         running?.shutdown()
-        Log.i(TAG, "vehicle speed stopped")
+        GuangqiVehicleLog.i(TAG, "vehicle speed stopped")
     }
 
     @Synchronized
@@ -119,13 +118,13 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
     private fun startPollLocked() {
         val vehicle = GuangqiVehicleUpdates.service()
         if (vehicle == null) {
-            Log.w(TAG, "vehicle service not available")
+            GuangqiVehicleLog.w(TAG, "vehicle service not available")
             return
         }
         executor = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "diplay-gq-speed").apply { isDaemon = true }
         }.also { it.scheduleWithFixedDelay({ poll(vehicle) }, 0, POLL_MS, TimeUnit.MILLISECONDS) }
-        Log.i(TAG, "vehicle speed polling")
+        GuangqiVehicleLog.i(TAG, "vehicle speed polling")
     }
 
     private fun poll(vehicle: android.os.IBinder) {
@@ -149,7 +148,7 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
     private fun noteGearLocked(next: VehicleGear): Boolean {
         val changed = gear != next
         gear = next
-        if (changed) Log.i(TAG, "gear $next")
+        if (changed) GuangqiVehicleLog.i(TAG, "gear $next")
         return changed
     }
 
@@ -159,7 +158,7 @@ object GuangqiVehicleSpeedSource : VehicleSpeedSource {
         samples += VehicleSpeedSample(at, lastMps!!)
         if (!firstSampleLogged) {
             firstSampleLogged = true
-            Log.i(TAG, "first speed $kmh km/h")
+            GuangqiVehicleLog.i(TAG, "first speed $kmh km/h")
         }
     }
 

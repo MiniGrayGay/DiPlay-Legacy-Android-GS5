@@ -152,4 +152,4 @@ Already removed from this tree, so there is nothing to keep out: the BYD HUD and
 
 Remote access goes through `https://avnt.xyun.host` (`/status`, `/exec`, `/file`, `/app`). Send `Authorization: Bearer $CAR_OPERATOR_TOKEN` and never commit the token. Do not open port 55666 with the device token: a new hello disconnects the car. The toolbox has no `head` or `tail`.
 
-A release install logs to `/data/data/com.shihab.diplay/files/logs/diplay.log`. A debug (`.hudtest`) install logs under `/data/data/com.shihab.diplay.hudtest/files/logs/diplay.log`.
+A release install logs to `/data/data/com.shihab.diplay/files/logs/diplay.log`. The GS5 headlight, speed and gear lines reach that file through `GuangqiVehicleLog` (prefix `Vehicle: [tag]`); per-read failures stay in logcat. A debug (`.hudtest`) install logs under `/data/data/com.shihab.diplay.hudtest/files/logs/diplay.log`.

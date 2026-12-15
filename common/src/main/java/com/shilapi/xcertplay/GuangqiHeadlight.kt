@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
 import android.util.Log
+import com.shilapi.xcertplay.hud.GuangqiVehicleLog
 import com.shilapi.xcertplay.hud.GuangqiVehicleUpdates
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -54,7 +55,7 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
     override fun startNight(onNight: (Boolean) -> Unit): Boolean {
         stop()
         if (GuangqiVehicleUpdates.service() == null) {
-            Log.w(TAG, "vehicle service not available; day/night not sent to the phone")
+            GuangqiVehicleLog.w(TAG, "vehicle service not available; day/night not sent to the phone")
             return false
         }
         val gen = synchronized(gate) { generation.incrementAndGet() }
@@ -77,7 +78,11 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
                 created.stop()
                 return@Thread
             }
-            if (!subscribed) Log.w(TAG, "headlight subscribe failed, polling")
+            if (subscribed) {
+                GuangqiVehicleLog.i(TAG, "headlights subscribed")
+            } else {
+                GuangqiVehicleLog.w(TAG, "headlight subscribe failed, polling")
+            }
             startPoll(gen, untilFirstReading = subscribed)
         }, "diplay-gq-light").apply { isDaemon = true }.start()
         return true
@@ -124,13 +129,13 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
                 null
             }
             if (lampsOn == null) {
-                if (gen == generation.get() && misses.miss()) Log.w(TAG, missMessage(lastNight))
+                if (gen == generation.get() && misses.miss()) GuangqiVehicleLog.w(TAG, missMessage(lastNight))
                 return@scheduleWithFixedDelay
             }
             deliver(gen, lampsOn, unlessPushed = untilFirstReading)
             }, 0, POLL_MS, TimeUnit.MILLISECONDS)
         } catch (e: java.util.concurrent.RejectedExecutionException) {
-            Log.w(TAG, "headlight poll did not start", e)
+            GuangqiVehicleLog.w(TAG, "headlight poll did not start", e)
         }
     }
 
@@ -138,14 +143,14 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
     private fun deliver(gen: Int, lampsOn: Boolean, unlessPushed: Boolean = false) {
         if (gen != generation.get()) return
         gotReading.set(true)
-        misses.reading().takeIf { it > 0 }?.let { Log.i(TAG, "headlight reading back after $it misses") }
+        misses.reading().takeIf { it > 0 }?.let { GuangqiVehicleLog.i(TAG, "headlight reading back after $it misses") }
         main.post {
             if (gen != generation.get() || (unlessPushed && sawPush.get()) || lampsOn == delivered) return@post
             delivered = lampsOn
             lastNight = lampsOn
             if (!logged) {
                 logged = true
-                Log.i(TAG, "headlights ${if (lampsOn) "on" else "off"}")
+                GuangqiVehicleLog.i(TAG, "headlights ${if (lampsOn) "on" else "off"}")
             }
             onNight?.invoke(lampsOn)
         }

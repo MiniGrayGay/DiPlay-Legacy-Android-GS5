@@ -70,7 +70,7 @@ class GuangqiVehicleUpdates(
             vehicle = service
             true
         } catch (e: Exception) {
-            Log.w(TAG, "subscribe failed", e)
+            GuangqiVehicleLog.w(TAG, "subscribe failed", e)
             vehicle = service
             unsubscribe()
             false
