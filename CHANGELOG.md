@@ -1,3 +1,7 @@
+# DiPlay 0.5.3.8 — 2026-12-15
+
+- CarPlay day/night on the Guangqi GS5 can follow the headlights. Low beam or high beam on is night (`LightStatus`, type 13). The choice reuses the ambient setting, is labeled Automatic (自动), and is the default when none is stored. The lux threshold stays hidden. Other head units still use the light sensor.
+
 # DiPlay 0.5.3.7 — 2026-12-15
 
 - CarPlay day/night mode on the Guangqi GS5 offers Scheduled, Always night and Always day, and defaults to Scheduled. "Follow Android system" never switches on Android 4.4 and the unit has no light sensor, so those two choices and the ambient threshold and delay rows are hidden there. A stored system or ambient value is read as Scheduled; other head units are unchanged (`GuangqiHiddenSettings.nightModes`).

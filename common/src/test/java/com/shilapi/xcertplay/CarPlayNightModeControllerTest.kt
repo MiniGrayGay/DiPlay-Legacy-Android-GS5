@@ -401,4 +401,64 @@ class CarPlayNightModeControllerTest {
         }
     }
 
+    private class Lamps(val startsOk: Boolean = true) : CarPlayNightModeController.LightSource {
+        override val available = true
+        override val usesHeadlights = true
+        var starts = 0
+        var receiver: ((Boolean) -> Unit)? = null
+        override fun start(onLux: (Float) -> Unit) = false
+        override fun startNight(onNight: (Boolean) -> Unit): Boolean {
+            starts++
+            receiver = if (startsOk) onNight else null
+            return startsOk
+        }
+        override fun stop() { receiver = null }
+        fun emit(lampsOn: Boolean) { receiver?.invoke(lampsOn) }
+    }
+
+    @Test fun headlightsBecomeNightAfterTheDelayAndDayWhenTheyGoOut() {
+        val lamps = Lamps()
+        val clock = Clock()
+        val output = mutableListOf<Boolean>()
+        val controller = CarPlayNightModeController(lamps, clock, false, output::add)
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        assertEquals(1, lamps.starts)
+        lamps.emit(true)
+        clock.advance(4_999)
+        assertFalse(controller.night)
+        clock.advance(1)
+        assertTrue(controller.night)
+        lamps.emit(false)
+        clock.advance(5_000)
+        assertFalse(controller.night)
+        assertEquals(listOf(true, false), output)
+    }
+
+    @Test fun aBriefHighBeamDoesNotSwitchNight() {
+        val lamps = Lamps()
+        val clock = Clock()
+        val controller = CarPlayNightModeController(lamps, clock, false, {})
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        lamps.emit(true)
+        clock.advance(2_000)
+        lamps.emit(false)
+        clock.advance(10_000)
+        assertFalse(controller.night)
+        assertTrue(clock.tasks.isEmpty())
+    }
+
+    @Test fun failedHeadlightReadFallsBackToSystem() {
+        val lamps = Lamps(startsOk = false)
+        val clock = Clock()
+        val controller = CarPlayNightModeController(lamps, clock, false, {})
+        controller.configure(CarPlayNightMode.AMBIENT, true, delaySeconds = 5)
+        controller.resume(true)
+        assertTrue(controller.night)
+        controller.systemChanged(false)
+        assertFalse(controller.night)
+        assertTrue(clock.tasks.isEmpty())
+    }
+
 }

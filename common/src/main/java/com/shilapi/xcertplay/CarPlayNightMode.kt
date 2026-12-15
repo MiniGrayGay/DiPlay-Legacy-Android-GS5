@@ -55,6 +55,10 @@ internal class CarPlayNightModeController(
         val available: Boolean
         fun start(onLux: (Float) -> Unit): Boolean
         fun stop()
+
+        /** When true, ambient mode calls [startNight] and ignores lux. True means the lamps are on. */
+        val usesHeadlights: Boolean get() = false
+        fun startNight(onNight: (Boolean) -> Unit): Boolean = false
     }
 
     interface Scheduler {
@@ -127,7 +131,15 @@ internal class CarPlayNightModeController(
             CarPlayNightMode.NIGHT -> applyNight(true)
             CarPlayNightMode.SCHEDULE -> applySchedule()
             CarPlayNightMode.AMBIENT -> {
-                if (!light.available) {
+                if (light.usesHeadlights) {
+                    if (resumed && !listening) {
+                        listening = light.startNight(::onHeadlight)
+                        if (!listening) {
+                            light.stop()
+                            applyNight(systemNight)
+                        }
+                    }
+                } else if (!light.available) {
                     applyNight(systemNight)
                 } else if (resumed && !listening) {
                     listening = light.start(::onLux)
@@ -152,6 +164,18 @@ internal class CarPlayNightModeController(
         cancelPending()
         pending = target
         // TYPE_LIGHT is commonly on-change: a stable reading need not emit again.
+        if (target != null) {
+            if (delaySeconds == 0) transition.run()
+            else scheduler.postDelayed(transition, delaySeconds * 1_000L)
+        }
+    }
+
+    private fun onHeadlight(lampsOn: Boolean) {
+        if (!resumed || !listening || mode != CarPlayNightMode.AMBIENT) return
+        val target = if (lampsOn == night) null else lampsOn
+        if (target == pending) return
+        cancelPending()
+        pending = target
         if (target != null) {
             if (delaySeconds == 0) transition.run()
             else scheduler.postDelayed(transition, delaySeconds * 1_000L)

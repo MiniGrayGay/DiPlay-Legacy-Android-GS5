@@ -135,6 +135,8 @@ Read GNSS through `GuangqiNmeaLocationProvider`: LocationManager's `gps` provide
 
 Speed and gear come from `GuangqiVehicleSpeedSource`: `ServiceManager.getService("vehicle")`, `getDefinedPacket` (transact 7). The reply is `[noException][hasPacket][typeId]` and then the fields in DEX alphabetical order. Type 5 is speed (`m_nSpeed`, km/h). Type 10 is gear (`m_byteGear`: 11 S, 12 D, 13 P, 14 R, 15 N). The packet layout lives in the parent carlife tree at `Trumpchi-GS5/docs/can_packet_definitions.txt`, not in this repository.
 
+Day/night defaults to Automatic (自动, `GuangqiHeadlight`, stored as `ambient`). Type 13 is `LightStatus`: night while `m_bLowBeamOpen` or `m_bHighBeamOpen` is set. This unit has no light sensor and these packets have no stalk position. A stored `system` value is read as Automatic. Scheduled, Always night and Always day stay as stored.
+
 The wheel's call (137), hang-up (138), and long-press voice (57) keys never reach an app. `GuangqiCarlifeKeys` takes them the way stock CarLife does: register with the `keyback` service under `com.thundersoft.connectivity.AudioRsManager`, and broadcast the CarLife connected state. It force-stops stock CarLife first, because that service keeps one listener under that name. Taking the keys is opt-in (`WheelIntegrationSettings`). `NavigationOutputs` still owns the turn overlay, the call state those keys read, and the one-second cluster stream tick. Keep the tick until the iPhone has reported the cluster URL.
 
 ### Left in the tree on purpose

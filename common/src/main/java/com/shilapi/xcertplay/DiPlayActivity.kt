@@ -1087,7 +1087,8 @@ class DiPlayActivity : ComponentActivity() {
     private fun nightModeLabels(modes: List<CarPlayNightMode>) = modes.map { mode ->
         getString(when (mode) {
             CarPlayNightMode.SYSTEM -> R.string.carplay_night_system
-            CarPlayNightMode.AMBIENT -> R.string.carplay_night_ambient
+            CarPlayNightMode.AMBIENT ->
+                if (GuangqiHiddenSettings.active) R.string.carplay_night_headlights else R.string.carplay_night_ambient
             CarPlayNightMode.DAY -> R.string.carplay_night_day
             CarPlayNightMode.NIGHT -> R.string.carplay_night_night
             CarPlayNightMode.SCHEDULE -> R.string.carplay_night_schedule
@@ -1412,10 +1413,16 @@ class DiPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.carplay_night_time_note), 14, MUTED).apply {
                 setPadding(0, 0, 0, dp(18))
             })
-            ambientControls.addView(label(getString(R.string.carplay_night_ambient_hint), 14, MUTED).apply {
-                setPadding(0, 0, 0, dp(18))
-            })
-            ambientLightThresholdControl(ambientControls)
+            if (GuangqiHiddenSettings.active) {
+                ambientControls.addView(label(getString(R.string.carplay_night_headlights_hint), 14, MUTED).apply {
+                    setPadding(0, 0, 0, dp(18))
+                })
+            } else {
+                ambientControls.addView(label(getString(R.string.carplay_night_ambient_hint), 14, MUTED).apply {
+                    setPadding(0, 0, 0, dp(18))
+                })
+                ambientLightThresholdControl(ambientControls)
+            }
             nightDelaySettingControl(ambientControls, R.string.ambient_delay_title, R.string.ambient_delay_hint,
                 0..60, 2, R.string.ambient_delay_summary, { AirPlayPersistence.loadAmbientDelaySeconds(this) },
                 save = { AirPlayPersistence.saveAmbientDelaySeconds(this, it) })
