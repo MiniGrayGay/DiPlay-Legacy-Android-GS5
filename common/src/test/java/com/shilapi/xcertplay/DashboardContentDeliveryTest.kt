@@ -358,8 +358,10 @@ class DashboardContentDeliveryTest {
             target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
         }
         private fun setup(phone: AirPlaySession) {
-            phone.javaClass.getDeclaredMethod("handleStreams", List::class.java).apply { isAccessible = true }
-                .invoke(phone, listOf(mapOf("type" to 111L)))
+            val request = RtspMessage.Request("SETUP", "*", "RTSP/1.0", mapOf("cseq" to "1"),
+                BplistCodec.encode(mapOf("streams" to listOf(mapOf("type" to 111L)))))
+            phone.javaClass.getDeclaredMethod("handleSetup", RtspMessage.Request::class.java).apply { isAccessible = true }
+                .invoke(phone, request)
         }
         private fun visibility(controller: CarPlayController, shown: Boolean) {
             controller.javaClass.getDeclaredMethod("applyClusterUi", Boolean::class.javaPrimitiveType)

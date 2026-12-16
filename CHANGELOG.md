@@ -1,3 +1,67 @@
+# DiPlay 0.5.3.13 — 2026-12-15
+
+- Logs on the Guangqi GS5: the headlight, speed and gear lines now also go into the exported `diplay.log`, not only logcat, prefixed `Vehicle: [tag]`. Headlights: subscribed or subscribe failed, the one line after five missed reads, reading back after misses, the first on/off, vehicle service missing. Speed: subscribed, polling, stopped, subscribe failed, first speed, each gear change. A failed `IVehicleManager` subscribe is written too. Per-read failures stay in logcat only, so a read failing once a second does not fill the file.
+
+# DiPlay 0.5.3.12 — 2026-12-15
+
+- Gear on the Guangqi GS5: PowerInfo gear value 10 is no longer read as L (drive). The lever is P R N D S with no L; in-car captures show 10 for about 100 ms while the lever moves between gears (N→10→D, N→10→R). It now reads as unknown, so the last gear is kept and the `$PASCD` gear letter no longer flips to D for a moment on the way to R or N.
+
+# DiPlay 0.5.3.11 — 2026-12-15
+
+- Day/night on the Guangqi GS5: the log line after five missed headlight reads no longer says "DiPlay stays dark" when a reading was already seen. Before any reading it still says nothing is sent to the phone and DiPlay stays dark; after one it says the last reading is kept and nothing new is sent. Behaviour is unchanged.
+
+# DiPlay 0.5.3.10 — 2026-12-15
+
+- Day/night on the Guangqi GS5, Automatic: when the headlights (type 13) cannot be read, nothing is sent to the iPhone and DiPlay stays dark. Design point: DiPlay is dark by design and does not follow the phone's appearance, so with no lamp reading there is nothing to report. Before, the fallback sent the system value, which is day on this unit. Five failed reads in a row are logged once; the report gets a `THEME_DIAGNOSTIC skip … reason=no-headlight-reading` line. After subscribing, the current packet is read once a second until a reading or a push arrives, instead of once. The first reading is sent at once, without the switch delay.
+
+# DiPlay 0.5.3.9 — 2026-12-15
+
+- Headlights and vehicle speed subscribe to `IVehicleManager` instead of polling. Each still reads the current packet once, because a subscription reports changes. A steady speed is repeated into the once-a-second `$PASCD` sentence. If registration fails, both fall back to polling.
+
+# DiPlay 0.5.3.8 — 2026-12-15
+
+- CarPlay day/night on the Guangqi GS5 can follow the headlights. Low beam or high beam on is night (`LightStatus`, type 13). The choice reuses the ambient setting, is labeled Automatic (自动), and is the default when none is stored. The lux threshold stays hidden. Other head units still use the light sensor.
+
+# DiPlay 0.5.3.7 — 2026-12-15
+
+- CarPlay day/night mode on the Guangqi GS5 offers Scheduled, Always night and Always day, and defaults to Scheduled. "Follow Android system" never switches on Android 4.4 and the unit has no light sensor, so those two choices and the ambient threshold and delay rows are hidden there. A stored system or ambient value is read as Scheduled; other head units are unchanged (`GuangqiHiddenSettings.nightModes`).
+
+# DiPlay 0.5.3.6 — 2026-12-15
+
+- Settings on the Guangqi GS5: rows that do nothing on this unit are hidden: picture-in-picture and split-screen adaptation, CarPlay in split screen, CarPlay rotation and its square picture, right-hand drive, the car hotspot group, smooth video, advanced audio channel mapping, the audio sample rate, and the media and navigation audio streams. Stored values and the code that reads them are unchanged (`GuangqiHiddenSettings`).
+
+# DiPlay 0.5.3.5 — 2026-12-12
+
+- Logging: a `Memory:` line every 30 s with heap, native heap and GC counts; the exported report adds this process's Dalvik GC lines from logcat.
+- Removed output that was always dropped: AirPlay protocol trace, per-package iAP tunnel lines, per-frame USBMUX logcat lines, audio hex dumps.
+- Wired link (#13): USBMUX TCP sequence mismatches, all-zero transfers, early sync-read failures and TLS failure context go into the report.
+- NCM (#12): interface re-select results and skips go into the report; the bulk-out failure line adds the bulk-in age.
+- Calls: a line when a stalled call output starts consuming again; the call audio stats line adds the audio mode. Audio decrypt failures and AirPlay control summaries go into the report.
+
+See [v0.5.3.5 release notes](docs/RELEASE-NOTES-0.5.3.5.md) for details.
+
+# DiPlay 0.5.3.4 — 2026-12-12
+
+- Settings: manual hotspot and existing Wi-Fi passwords are checked as 8-63 UTF-8 bytes, not characters.
+- Audio: a volume change during an unfinished ramp continues from the current gain instead of jumping back.
+- Guangqi: the 19 other head units' reverse-gear broadcasts are no longer registered.
+- Idle worker threads exit after 30 s; the USB permission poll generation is an AtomicInteger.
+- Logging: decoder and decrypt counters at most every 5 s; video recovery at most once a second, with the skipped count.
+- Build: shared native libraries are built for armeabi-v7a only.
+- Remaining review items are listed in `todo.md`.
+
+See [v0.5.3.4 release notes](docs/RELEASE-NOTES-0.5.3.4.md) for details.
+
+# DiPlay 0.5.3.3 — 2026-12-12
+
+- Call downlink: a separate "switch to the communication audio mode during calls" setting, off by default on the Guangqi unit; the microphone fallback no longer rewrites the driver's setting; call playback trimming pauses while the output head is stalled; Opus call backlog and timestamps use the RTP clock.
+- Wired link: one bulk packet per synchronous USBMUX read (#13); NCM bulk-out gives up after about 3 s and sends clear-halt once per episode (#12).
+- Audio: soft limiting above 100% volume; per-stream volume follows the routed channel; a renderer without a usable AudioTrack stops and reports; session close and audio creation share one lock; dead duck-gain code removed.
+- Stability: reconnects scheduled by a destroyed CarPlay activity no longer run.
+- CI: pushes to dev run the full check, dev car builds stop on failing unit tests, debug builds fall back to the default key without a platform keystore.
+
+See [v0.5.3.3 release notes](docs/RELEASE-NOTES-0.5.3.3.md) for details. Versions 0.3.17 to 0.5.3.2 are not listed here; see the `docs/RELEASE-NOTES-*.md` files that exist for them (0.4.2, 0.4.5, 0.4.6, 0.5.0, 0.5.2) and the git history.
+
 # DiPlay 0.3.16 — 2026-11-04
 
 - Re-front via launcher activity and pin squeeze guard to baseline (#363): start DiPlayActivity with NEW_TASK to genuinely drop stubborn launcher dock bars, and check squeeze aspect against the established baseline to eliminate latched borders.

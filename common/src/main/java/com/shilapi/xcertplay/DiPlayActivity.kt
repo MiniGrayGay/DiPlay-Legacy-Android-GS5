@@ -1084,10 +1084,11 @@ class DiPlayActivity : ComponentActivity() {
         renderSections(content, SettingsInformationArchitecture.sectionsByCategory.getValue(SettingsCategory.DISPLAY))
     }
 
-    private fun nightModeLabels() = CarPlayNightMode.entries.map { mode ->
+    private fun nightModeLabels(modes: List<CarPlayNightMode>) = modes.map { mode ->
         getString(when (mode) {
             CarPlayNightMode.SYSTEM -> R.string.carplay_night_system
-            CarPlayNightMode.AMBIENT -> R.string.carplay_night_ambient
+            CarPlayNightMode.AMBIENT ->
+                if (GuangqiHiddenSettings.active) R.string.carplay_night_headlights else R.string.carplay_night_ambient
             CarPlayNightMode.DAY -> R.string.carplay_night_day
             CarPlayNightMode.NIGHT -> R.string.carplay_night_night
             CarPlayNightMode.SCHEDULE -> R.string.carplay_night_schedule
@@ -1095,8 +1096,8 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     private fun appearanceControl(parent: LinearLayout) {
-        val modes = CarPlayNightMode.entries
-        choice(parent, getString(R.string.carplay_night_mode), nightModeLabels(),
+        val modes = GuangqiHiddenSettings.nightModes
+        choice(parent, getString(R.string.carplay_night_mode), nightModeLabels(modes),
             modes.indexOf(AirPlayPersistence.loadCarPlayNightMode(this)), reconnects = false) { index ->
             AirPlayPersistence.saveCarPlayNightMode(this, modes[index])
         }
@@ -1300,7 +1301,7 @@ class DiPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.settings_gesture_fingers_hint), 14, MUTED).apply {
                 setPadding(0, dp(10), 0, 0)
             })
-            toggle(card, getString(R.string.right_hand_drive), getString(R.string.place_carplay_s_controls_closer_to_the_driver), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it); markReconnectNeeded() }
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.right_hand_drive), getString(R.string.place_carplay_s_controls_closer_to_the_driver), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it); markReconnectNeeded() }
         }
         filteredSection(content, SettingsSection.CONNECTION_SETUP,
             getString(R.string.connection_setup), R.drawable.ic_dp_connection) { card ->
@@ -1389,7 +1390,7 @@ class DiPlayActivity : ComponentActivity() {
         if (settingsSectionFilter?.contains(SettingsSection.CAR_HOTSPOT) != false) carHotspotSettings(content)
         filteredSection(content, SettingsSection.DISPLAY_AND_PERFORMANCE,
             getString(R.string.display_and_performance), R.drawable.ic_dp_display) { card ->
-            val nightModes = CarPlayNightMode.entries
+            val nightModes = GuangqiHiddenSettings.nightModes
             val nightMode = AirPlayPersistence.loadCarPlayNightMode(this)
             val ambientControls = column().apply {
                 visibility = if (nightMode == CarPlayNightMode.AMBIENT) View.VISIBLE else View.GONE
@@ -1400,7 +1401,7 @@ class DiPlayActivity : ComponentActivity() {
             choice(
                 card,
                 getString(R.string.carplay_night_mode),
-                nightModeLabels(),
+                nightModeLabels(nightModes),
                 nightModes.indexOf(nightMode),
                 reconnects = false,
             ) { index ->
@@ -1412,10 +1413,16 @@ class DiPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.carplay_night_time_note), 14, MUTED).apply {
                 setPadding(0, 0, 0, dp(18))
             })
-            ambientControls.addView(label(getString(R.string.carplay_night_ambient_hint), 14, MUTED).apply {
-                setPadding(0, 0, 0, dp(18))
-            })
-            ambientLightThresholdControl(ambientControls)
+            if (GuangqiHiddenSettings.active) {
+                ambientControls.addView(label(getString(R.string.carplay_night_headlights_hint), 14, MUTED).apply {
+                    setPadding(0, 0, 0, dp(18))
+                })
+            } else {
+                ambientControls.addView(label(getString(R.string.carplay_night_ambient_hint), 14, MUTED).apply {
+                    setPadding(0, 0, 0, dp(18))
+                })
+                ambientLightThresholdControl(ambientControls)
+            }
             nightDelaySettingControl(ambientControls, R.string.ambient_delay_title, R.string.ambient_delay_hint,
                 0..60, 2, R.string.ambient_delay_summary, { AirPlayPersistence.loadAmbientDelaySeconds(this) },
                 save = { AirPlayPersistence.saveAmbientDelaySeconds(this, it) })
@@ -1456,6 +1463,16 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveForceSquareCorners(this, it)
                 markReconnectNeeded()
             }
+            val customSafeArea = AirPlayPersistence.loadCustomSafeAreaInsets(this)
+            card.addView(button(
+                "${getString(R.string.settings_safe_area_insets)} · ${safeAreaInsetsSummary(customSafeArea)}",
+                false,
+            ) {
+                showSafeAreaInsetsDialog()
+            }, matchButton(12, 60))
+            card.addView(label(getString(R.string.settings_safe_area_insets_description), 14, MUTED).apply {
+                setPadding(0, 0, 0, dp(12))
+            })
             addSystemBarControls(
                 hideTopBar = AirPlayPersistence.loadHideTopBar(this),
                 hideBottomBar = AirPlayPersistence.loadHideBottomBar(this),
@@ -1464,7 +1481,7 @@ class DiPlayActivity : ComponentActivity() {
             ) { label, checked, onChanged ->
                 toggle(card, getString(label), getString(R.string.hide_the_car_s_system_bars_while_carplay_is_open), checked, save = onChanged)
             }
-            toggle(card, getString(R.string.adapt_pip_resolution), getString(R.string.adapt_pip_resolution_description), AirPlayPersistence.loadAdaptPipResolution(this)) {
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.adapt_pip_resolution), getString(R.string.adapt_pip_resolution_description), AirPlayPersistence.loadAdaptPipResolution(this)) {
                 AirPlayPersistence.saveAdaptPipResolution(this, it)
             }
             card.addView(button("${getString(R.string.settings_interface_size)} · ${InterfaceSize.displayName(this, InterfaceSize.preference(this))}", false) {
@@ -1489,12 +1506,12 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveDockBarRefront(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.split_screen_areas), getString(R.string.split_screen_areas_description),
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.split_screen_areas), getString(R.string.split_screen_areas_description),
                 SplitScreenSettings.enabled(this)) {
                 SplitScreenSettings.setEnabled(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.carplay_rotation), getString(R.string.carplay_rotation_description),
+            if (!GuangqiHiddenSettings.active) toggle(card, getString(R.string.carplay_rotation), getString(R.string.carplay_rotation_description),
                 CarPlayRotation.enabled(this)) {
                 CarPlayRotation.setEnabled(this, it)
                 render()
@@ -1509,7 +1526,7 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.loadLegacyReverseColdStart(this)) { enabled ->
                 AirPlayPersistence.saveLegacyReverseColdStart(this, enabled)
             }
-            if (CarPlayRotation.enabled(this)) {
+            if (!GuangqiHiddenSettings.active && CarPlayRotation.enabled(this)) {
                 val pictures = CarPlayRotation.Picture.entries
                 choice(card, getString(R.string.carplay_rotation_picture), listOf(
                     getString(R.string.carplay_rotation_smoother),
@@ -1524,7 +1541,7 @@ class DiPlayActivity : ComponentActivity() {
         filteredSection(content, SettingsSection.ADVANCED_MEDIA,
             getString(R.string.settings_advanced_media), R.drawable.ic_dp_advanced) { card ->
             toggle(card, getString(R.string.efficient_video), getString(R.string.use_hevc_leave_off_for_the_widest_head_unit_compatibility), AirPlayPersistence.loadHevcEnabled(this)) { AirPlayPersistence.saveHevcEnabled(this, it); markReconnectNeeded() }
-            if (AirPlayPersistence.smoothVideoSupported()) {
+            if (AirPlayPersistence.smoothVideoSupported() && !GuangqiHiddenSettings.active) {
                 toggle(card, getString(R.string.smooth_video), getString(R.string.smooth_video_description),
                     AirPlayPersistence.loadSmoothVideo(this)) {
                     AirPlayPersistence.saveSmoothVideo(this, it)
@@ -1551,6 +1568,12 @@ class DiPlayActivity : ComponentActivity() {
                 getString(R.string.settings_call_mic_compatibility_description),
                 AirPlayPersistence.loadCallMicCompatibility(this)) {
                 AirPlayPersistence.saveCallMicCompatibility(this, it)
+                markReconnectNeeded()
+            }
+            toggle(card, getString(R.string.settings_call_communication_mode),
+                getString(R.string.settings_call_communication_mode_description),
+                AirPlayPersistence.loadCallCommunicationMode(this)) {
+                AirPlayPersistence.saveCallCommunicationMode(this, it)
                 markReconnectNeeded()
             }
             audioFocusControls(card)
@@ -1582,7 +1605,7 @@ class DiPlayActivity : ComponentActivity() {
                     standing.setEnabled(this, it)
                 }
             }
-            if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
+            if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping) && !GuangqiHiddenSettings.active) {
                 toggle(card, getString(R.string.advanced_audio_channel_mapping),
                     getString(R.string.use_usage_content_type_routing_instead_of_stream_type),
                     AirPlayPersistence.loadAdvancedAudioChannelMapping(this)) {
@@ -1669,8 +1692,7 @@ class DiPlayActivity : ComponentActivity() {
             }
             // Issue #343-Q1: when the call downlink is silent on the telephony stream
             // while media audio works, route just the downlink through the music stream.
-            // Call mode and the microphone uplink stay unchanged; applies at the next
-            // connection, and only affects the telephony stream type and usage.
+            // Skip communication mode on the next connection to avoid firmware rerouting.
             toggle(card, getString(R.string.settings_telephony_downlink_via_music),
                 getString(R.string.settings_telephony_downlink_via_music_description),
                 AirPlayPersistence.loadTelephonyDownlinkViaMusic(this)) {
@@ -1694,18 +1716,34 @@ class DiPlayActivity : ComponentActivity() {
             getString(R.string.car_button_in_carplay), R.drawable.ic_dp_car) { card -> carButtonCard = card; carButtonControls(card) }
         filteredSection(content, SettingsSection.AUDIO_ROUTING,
             getString(R.string.audio_routing), R.drawable.ic_dp_audio) { card ->
-            mediaChannelControl(card)
-            navigationChannelControl(card)
-            // Issues #253/#263: when the head unit merges all audio into one volume,
-            // balance navigation prompts against music inside the app instead.
-            val volumeLabels = AirPlayPersistence.STREAM_VOLUME_PERCENTS.map { "$it%" }
-            choice(card, getString(R.string.settings_media_volume), volumeLabels,
-                AirPlayPersistence.STREAM_VOLUME_PERCENTS.indexOf(AirPlayPersistence.loadMediaVolumePercent(this)).coerceAtLeast(0)) {
-                AirPlayPersistence.saveMediaVolumePercent(this, AirPlayPersistence.STREAM_VOLUME_PERCENTS[it])
+            if (!GuangqiHiddenSettings.active) {
+                mediaChannelControl(card)
+                navigationChannelControl(card)
             }
-            choice(card, getString(R.string.settings_navigation_volume), volumeLabels,
-                AirPlayPersistence.STREAM_VOLUME_PERCENTS.indexOf(AirPlayPersistence.loadNavigationVolumePercent(this)).coerceAtLeast(0)) {
-                AirPlayPersistence.saveNavigationVolumePercent(this, AirPlayPersistence.STREAM_VOLUME_PERCENTS[it])
+            // Issues #253/#263 & IL0HDR: live 4-channel PCM volume sliders with +/- quick steps.
+            val pushLiveVolumes = {
+                com.shilapi.xcertplay.media.AndroidMediaSink.updateActiveStreamVolumes(
+                    mediaPercent = AirPlayPersistence.loadMediaVolumePercent(this),
+                    navigationPercent = AirPlayPersistence.loadNavigationVolumePercent(this),
+                    callPercent = AirPlayPersistence.loadCallVolumePercent(this),
+                    siriPercent = AirPlayPersistence.loadSiriVolumePercent(this),
+                )
+            }
+            streamVolumeSliderRow(card, getString(R.string.settings_media_volume), AirPlayPersistence.loadMediaVolumePercent(this)) {
+                AirPlayPersistence.saveMediaVolumePercent(this, it)
+                pushLiveVolumes()
+            }
+            streamVolumeSliderRow(card, getString(R.string.settings_navigation_volume), AirPlayPersistence.loadNavigationVolumePercent(this)) {
+                AirPlayPersistence.saveNavigationVolumePercent(this, it)
+                pushLiveVolumes()
+            }
+            streamVolumeSliderRow(card, getString(R.string.settings_call_volume), AirPlayPersistence.loadCallVolumePercent(this)) {
+                AirPlayPersistence.saveCallVolumePercent(this, it)
+                pushLiveVolumes()
+            }
+            streamVolumeSliderRow(card, getString(R.string.settings_siri_volume), AirPlayPersistence.loadSiriVolumePercent(this)) {
+                AirPlayPersistence.saveSiriVolumePercent(this, it)
+                pushLiveVolumes()
             }
             card.addView(label(getString(R.string.settings_stream_volume_description), 14, MUTED).apply {
                 setPadding(0, dp(8), 0, dp(6))
@@ -1714,6 +1752,25 @@ class DiPlayActivity : ComponentActivity() {
             choice(card, getString(R.string.music_buffer), listOf(getString(R.string.s_300_ms_default), getString(R.string.s_500_ms), getString(R.string.s_1000_ms_most_stable)),
                 bufferPresets.indexOf(AirPlayPersistence.loadMediaBufferMillis(this)).coerceAtLeast(0)) {
                 AirPlayPersistence.saveMediaBufferMillis(this, bufferPresets[it])
+            }
+            if (!GuangqiHiddenSettings.active) {
+                val sampleRates = AirPlayPersistence.AUDIO_SAMPLE_RATES
+                choice(
+                    card,
+                    getString(R.string.settings_audio_sample_rate),
+                    listOf(
+                        getString(R.string.settings_audio_sample_rate_48000),
+                        getString(R.string.settings_audio_sample_rate_44100),
+                    ),
+                    sampleRates.indexOf(AirPlayPersistence.loadAudioSampleRate(this)).coerceAtLeast(0),
+                    reconnects = false,
+                ) { index ->
+                    AirPlayPersistence.saveAudioSampleRate(this, sampleRates[index])
+                    markReconnectNeeded()
+                }
+                card.addView(label(getString(R.string.settings_audio_sample_rate_description), 14, MUTED).apply {
+                    setPadding(0, dp(4), 0, dp(8))
+                })
             }
         }
         filteredSection(content, SettingsSection.LOCATION,
@@ -1746,6 +1803,18 @@ class DiPlayActivity : ComponentActivity() {
             if (clusterMapEnabled && GuangqiCluster.present(this)) {
                 toggle(card, getString(R.string.cluster_turn_info), getString(R.string.cluster_turn_info_description),
                     AirPlayPersistence.loadClusterTurnInfo(this)) { AirPlayPersistence.saveClusterTurnInfo(this, it) }
+            }
+            if (clusterMapEnabled && GuangqiCluster.present(this)) {
+                val stockMaps = com.shilapi.xcertplay.orchestration.GuangqiStockMaps
+                val modes = com.shilapi.xcertplay.orchestration.GuangqiStockMaps.Mode.entries
+                choice(card, getString(R.string.settings_stock_maps), listOf(
+                    getString(R.string.settings_stock_maps_off),
+                    getString(R.string.settings_stock_maps_force_stop),
+                    getString(R.string.settings_stock_maps_disable),
+                ), modes.indexOf(stockMaps.mode(this)).coerceAtLeast(0), reconnects = false) {
+                    stockMaps.setMode(this, modes[it])
+                }
+                card.addView(label(getString(R.string.settings_stock_maps_description), 14, MUTED))
             }
             if (clusterMapEnabled) {
                 resolutionSettingControl(
@@ -1918,6 +1987,7 @@ class DiPlayActivity : ComponentActivity() {
     private fun carHotspotSettings(parent: LinearLayout) {
         if (AirPlayPersistence.loadWirelessHotspotMode(this) != WirelessHotspotMode.MANUAL) return
         if (!CarHotspotSetup.isDirectHotspotSupported(this)) return
+        if (GuangqiHiddenSettings.active) return
         val title = if (CarHotspotSetup.isLegacyEcarxHeadUnit(this)) {
             getString(R.string.settings_ecarx_hotspot_title)
         } else {
@@ -2429,6 +2499,195 @@ class DiPlayActivity : ComponentActivity() {
         step == 0 -> getString(R.string.marker_centre_default)
         step < 0 -> "$negative ${-step * CarPlayClusterDisplay.MARKER_STEP_PERCENT} %"
         else -> "$positive ${step * CarPlayClusterDisplay.MARKER_STEP_PERCENT} %"
+    }
+
+    private fun safeAreaInsetsSummary(insets: com.shilapi.xcertplay.airplay.AirPlayInsets): String =
+        if (insets.top == 0 && insets.bottom == 0 && insets.left == 0 && insets.right == 0) {
+            getString(R.string.settings_safe_area_insets_default)
+        } else {
+            "${insets.top}/${insets.bottom}/${insets.left}/${insets.right} px"
+        }
+
+    private fun showSafeAreaInsetsDialog() {
+        val current = AirPlayPersistence.loadCustomSafeAreaInsets(this)
+        var topPx = current.top
+        var bottomPx = current.bottom
+        var leftPx = current.left
+        var rightPx = current.right
+        val step = AirPlayPersistence.SAFE_AREA_INSET_STEP_PX
+        val maxSteps = AirPlayPersistence.SAFE_AREA_INSET_MAX_PX / step
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+
+        fun addInsetRow(labelRes: Int, initial: Int, onUpdate: (Int) -> Unit) {
+            val valueView = label("${initial} px", 15, ACCENT, true)
+            val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            header.addView(label(getString(labelRes), 15, TEXT, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            header.addView(valueView)
+            body.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            })
+            lateinit var seekBar: SeekBar
+            fun applyPx(px: Int, updateBar: Boolean) {
+                val clean = AirPlayPersistence.sanitizeSafeAreaInsetPx(px)
+                valueView.text = "$clean px"
+                if (updateBar) seekBar.progress = clean / step
+                onUpdate(clean)
+            }
+            fun stepBtn(symbol: String, delta: Int): TextView = TextView(this).apply {
+                text = symbol
+                textSize = 18f
+                setTextColor(TEXT)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(BUTTON)
+                    cornerRadius = dp(8).toFloat()
+                }
+                setOnClickListener { applyPx(seekBar.progress * step + delta, updateBar = true) }
+            }
+            seekBar = SeekBar(this).apply {
+                max = maxSteps
+                progress = AirPlayPersistence.sanitizeSafeAreaInsetPx(initial) / step
+                minimumHeight = dp(40)
+                if (Build.VERSION.SDK_INT >= 21) {
+                    splitTrack = false
+                    progressTintList = ColorStateList.valueOf(ACCENT)
+                    thumbTintList = ColorStateList.valueOf(ACCENT)
+                }
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val px = progress * step
+                        valueView.text = "$px px"
+                        if (fromUser) onUpdate(px)
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+                })
+            }
+            val controls = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            controls.addView(stepBtn("−", -10), LinearLayout.LayoutParams(dp(36), dp(36)))
+            controls.addView(seekBar, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            })
+            controls.addView(stepBtn("+", 10), LinearLayout.LayoutParams(dp(36), dp(36)))
+            body.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        addInsetRow(R.string.settings_safe_area_top, topPx) { topPx = it }
+        addInsetRow(R.string.settings_safe_area_bottom, bottomPx) { bottomPx = it }
+        addInsetRow(R.string.settings_safe_area_left, leftPx) { leftPx = it }
+        addInsetRow(R.string.settings_safe_area_right, rightPx) { rightPx = it }
+
+        val scroll = ScrollView(this).apply { addView(body) }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.settings_safe_area_insets))
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                AirPlayPersistence.saveCustomSafeAreaInsets(
+                    this,
+                    com.shilapi.xcertplay.airplay.AirPlayInsets(
+                        top = topPx,
+                        bottom = bottomPx,
+                        left = leftPx,
+                        right = rightPx,
+                    ),
+                )
+                markReconnectNeeded()
+                render()
+            }
+            .setNeutralButton(getString(R.string.settings_safe_area_reset)) { _, _ ->
+                AirPlayPersistence.saveCustomSafeAreaInsets(
+                    this,
+                    com.shilapi.xcertplay.airplay.AirPlayInsets(),
+                )
+                markReconnectNeeded()
+                render()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** A 5%-step live volume slider row (0..150%) with +/- 10% quick-step buttons for driving use. */
+    private fun streamVolumeSliderRow(
+        parent: LinearLayout,
+        title: String,
+        initialPercent: Int,
+        onSave: (Int) -> Unit,
+    ) {
+        val step = AirPlayPersistence.STREAM_VOLUME_STEP_PERCENT
+        val maxSteps = (AirPlayPersistence.STREAM_VOLUME_MAX_PERCENT - AirPlayPersistence.STREAM_VOLUME_MIN_PERCENT) / step
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        val valueView = label("${AirPlayPersistence.sanitizeStreamVolumePercent(initialPercent)}%", 16, ACCENT, true)
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label(title, 16, TEXT, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(valueView)
+        container.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        lateinit var seekBar: SeekBar
+        fun applyPercent(percent: Int, updateBar: Boolean) {
+            val clean = AirPlayPersistence.sanitizeStreamVolumePercent(percent)
+            valueView.text = "$clean%"
+            if (updateBar) {
+                seekBar.progress = (clean - AirPlayPersistence.STREAM_VOLUME_MIN_PERCENT) / step
+            }
+            onSave(clean)
+        }
+        fun stepButton(symbol: String, delta: Int): TextView = TextView(this).apply {
+            text = symbol
+            textSize = 18f
+            setTextColor(TEXT)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(BUTTON)
+                cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener {
+                val current = AirPlayPersistence.STREAM_VOLUME_MIN_PERCENT + seekBar.progress * step
+                applyPercent(current + delta, updateBar = true)
+            }
+        }
+
+        seekBar = SeekBar(this).apply {
+            max = maxSteps
+            progress = (AirPlayPersistence.sanitizeStreamVolumePercent(initialPercent) - AirPlayPersistence.STREAM_VOLUME_MIN_PERCENT) / step
+            minimumHeight = dp(44)
+            if (Build.VERSION.SDK_INT >= 21) {
+                splitTrack = false
+                progressTintList = ColorStateList.valueOf(ACCENT)
+                thumbTintList = ColorStateList.valueOf(ACCENT)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val percent = AirPlayPersistence.STREAM_VOLUME_MIN_PERCENT + progress * step
+                    valueView.text = "$percent%"
+                    if (fromUser) onSave(percent)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+        val controls = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        controls.addView(stepButton("−", -10), LinearLayout.LayoutParams(dp(36), dp(36)))
+        controls.addView(
+            seekBar,
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            },
+        )
+        controls.addView(stepButton("+", 10), LinearLayout.LayoutParams(dp(36), dp(36)))
+        container.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        parent.addView(container, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     /** A 2%-step slider row for overlay placement; every step saves, so the card moves live. */
@@ -2949,7 +3208,10 @@ class DiPlayActivity : ComponentActivity() {
         val isConnected: Boolean,
     )
 
-    private val bluetoothExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Never shut down; the worker exits when idle so a closed settings screen keeps no thread.
+    private val bluetoothExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun choosePhone() {
@@ -3492,6 +3754,9 @@ class DiPlayActivity : ComponentActivity() {
         appendLine()
         appendLine("--- Recent own-app process exits (Android 11+) ---")
         appendLine(ProcessExitDiagnostics.report(appContext))
+        appendLine()
+        appendLine("--- Dalvik GC (own process logcat at export) ---")
+        append(DalvikGcLog.report())
         appendLine()
         val logFiles = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES
         for (name in logFiles) {

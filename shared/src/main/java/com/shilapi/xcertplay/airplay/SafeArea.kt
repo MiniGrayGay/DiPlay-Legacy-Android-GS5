@@ -120,6 +120,50 @@ object AirPlaySafeArea {
         )
     }
 
+    /**
+     * Composes custom pixel margins with an existing [base] safe area while keeping
+     * the resulting inner rectangle valid (at least 64 px when the display allows) and even-sized.
+     */
+    fun applyCustomInsets(
+        base: AirPlayInsets,
+        custom: AirPlayInsets,
+        displayWidthPixels: Int,
+        displayHeightPixels: Int,
+    ): AirPlayInsets {
+        require(displayWidthPixels > 0 && displayHeightPixels > 0) {
+            "Display dimensions must be positive"
+        }
+        if (custom == AirPlayInsets()) return base
+        // Only spend the space left by the calibrated rectangle. One oversized
+        // margin must not push the opposite edge off screen or shrink calibration.
+        fun fit(start: Int, end: Int, requestedStart: Int, requestedEnd: Int, size: Int): Pair<Int, Int> {
+            val budget = (size - 64 - start - end).coerceAtLeast(0)
+            val extraStart = (requestedStart.coerceIn(0, size) - start).coerceIn(0, budget)
+            val extraEnd = (requestedEnd.coerceIn(0, size) - end).coerceIn(0, budget)
+            val excess = (extraStart + extraEnd - budget).coerceAtLeast(0)
+            return (start + extraStart - (excess + 1) / 2) to (end + extraEnd - excess / 2)
+        }
+        val (left, right) = fit(base.left, base.right, custom.left, custom.right, displayWidthPixels)
+        val (top, bottom) = fit(base.top, base.bottom, custom.top, custom.bottom, displayHeightPixels)
+
+        val aligned = alignDimensionsToEven(
+            SafeAreaRect(
+                left = left,
+                top = top,
+                right = (displayWidthPixels - right).coerceIn(left + 1, displayWidthPixels),
+                bottom = (displayHeightPixels - bottom).coerceIn(top + 1, displayHeightPixels),
+            ),
+            displayWidthPixels,
+            displayHeightPixels,
+        )
+        return AirPlayInsets(
+            top = aligned.top,
+            bottom = displayHeightPixels - aligned.bottom,
+            left = aligned.left,
+            right = displayWidthPixels - aligned.right,
+        )
+    }
+
     private fun alignDimensionsToEven(
         rect: SafeAreaRect,
         widthPixels: Int,

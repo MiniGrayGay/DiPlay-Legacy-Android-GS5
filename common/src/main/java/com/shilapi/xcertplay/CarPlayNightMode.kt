@@ -43,7 +43,12 @@ internal object SystemNightTimeSource : NightTimeSource {
     }
 }
 
-/** Main-thread controller. Only its output is sent to CarPlay; Android theme is never changed. */
+/**
+ * Main-thread controller. Only its output is sent to CarPlay; Android theme is never changed.
+ *
+ * With a headlight source and no lamp reading yet, [night] is dark (DiPlay's own look) and
+ * [reportable] is false: nothing is sent to the iPhone until the first reading arrives.
+ */
 internal class CarPlayNightModeController(
     private val light: LightSource,
     private val scheduler: Scheduler,
@@ -55,6 +60,10 @@ internal class CarPlayNightModeController(
         val available: Boolean
         fun start(onLux: (Float) -> Unit): Boolean
         fun stop()
+
+        /** When true, ambient mode calls [startNight] and ignores lux. True means the lamps are on. */
+        val usesHeadlights: Boolean get() = false
+        fun startNight(onNight: (Boolean) -> Unit): Boolean = false
     }
 
     interface Scheduler {
@@ -64,6 +73,12 @@ internal class CarPlayNightModeController(
 
     var night: Boolean = initialNight
         private set
+
+    /** False while ambient mode follows headlights and none has been read; then do not send [night]. */
+    var reportable: Boolean = true
+        private set
+    private var headlightRead = false
+    private var forceNext = false
     private var mode = CarPlayNightMode.SYSTEM
     private var systemNight = initialNight
     private var threshold = AmbientLightThreshold()
@@ -94,6 +109,7 @@ internal class CarPlayNightModeController(
         schedule: CarPlayNightSchedule = CarPlayNightSchedule(),
     ) {
         stopListening()
+        if (mode != this.mode) headlightRead = false
         this.mode = mode
         this.systemNight = systemNight
         this.threshold = threshold
@@ -117,17 +133,29 @@ internal class CarPlayNightModeController(
         systemNight = night
         val ambientFallback = mode == CarPlayNightMode.AMBIENT &&
             (!light.available || (resumed && !listening))
-        if (mode == CarPlayNightMode.SYSTEM || ambientFallback) applyNight(night)
+        if (mode == CarPlayNightMode.SYSTEM || (ambientFallback && !light.usesHeadlights)) applyNight(night)
     }
 
     private fun applyMode() {
+        val headlights = mode == CarPlayNightMode.AMBIENT && light.usesHeadlights
+        if (!headlights || headlightRead) markReportable()
         when (mode) {
             CarPlayNightMode.SYSTEM -> applyNight(systemNight)
             CarPlayNightMode.DAY -> applyNight(false)
             CarPlayNightMode.NIGHT -> applyNight(true)
             CarPlayNightMode.SCHEDULE -> applySchedule()
             CarPlayNightMode.AMBIENT -> {
-                if (!light.available) {
+                if (light.usesHeadlights) {
+                    if (!headlightRead) {
+                        reportable = false
+                        applyNight(true)
+                    }
+                    if (resumed && !listening) {
+                        // No reading: stay dark and send nothing. The source logs repeated misses.
+                        listening = light.startNight(::onHeadlight)
+                        if (!listening) light.stop()
+                    }
+                } else if (!light.available) {
                     applyNight(systemNight)
                 } else if (resumed && !listening) {
                     listening = light.start(::onLux)
@@ -158,6 +186,26 @@ internal class CarPlayNightModeController(
         }
     }
 
+    private fun onHeadlight(lampsOn: Boolean) {
+        if (!resumed || !listening || mode != CarPlayNightMode.AMBIENT) return
+        if (!headlightRead) {
+            // The first reading has nothing to debounce against; send it now.
+            headlightRead = true
+            cancelPending()
+            markReportable()
+            applyNight(lampsOn)
+            return
+        }
+        val target = if (lampsOn == night) null else lampsOn
+        if (target == pending) return
+        cancelPending()
+        pending = target
+        if (target != null) {
+            if (delaySeconds == 0) transition.run()
+            else scheduler.postDelayed(transition, delaySeconds * 1_000L)
+        }
+    }
+
     private fun stopListening() {
         if (listening) light.stop()
         listening = false
@@ -178,8 +226,16 @@ internal class CarPlayNightModeController(
         pending = null
     }
 
+    /** Allows sending again; the next [applyNight] reports even an unchanged value. */
+    private fun markReportable() {
+        if (reportable) return
+        reportable = true
+        forceNext = true
+    }
+
     private fun applyNight(value: Boolean) {
-        if (value == night) return
+        if (value == night && !forceNext) return
+        forceNext = false
         night = value
         onNightChanged(value)
     }

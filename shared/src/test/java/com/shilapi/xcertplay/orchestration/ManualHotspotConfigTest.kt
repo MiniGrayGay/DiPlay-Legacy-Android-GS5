@@ -44,6 +44,16 @@ class ManualHotspotConfigTest {
         assertEquals("Car Wi-Fi", config.manualHotspotSsid)
     }
 
+    @Test
+    fun manualHotspotPassphraseIsCountedInBytes() {
+        // 22 Chinese characters are 66 UTF-8 bytes, past WPA's 63.
+        assertThrows(IllegalArgumentException::class.java) {
+            config(CarPlayTransport.WIRELESS, ssid = "Car Wi-Fi", passphrase = "密".repeat(22))
+        }
+        val config = config(CarPlayTransport.WIRELESS, ssid = "Car Wi-Fi", passphrase = "密".repeat(21))
+        assertEquals("密".repeat(21), config.manualHotspotPassphrase)
+    }
+
     private fun config(
         transport: CarPlayTransport,
         ssid: String?,

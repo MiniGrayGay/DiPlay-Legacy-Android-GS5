@@ -60,8 +60,8 @@ android {
         multiDexEnabled = true
         multiDexKeepProguard = file("multidex-config.pro")
         testInstrumentationRunner = "com.shilapi.xcertplay.T3LegacyInstrumentation"
-        versionCode = 186
-        versionName = "0.5.2"
+        versionCode = 203
+        versionName = "0.5.4"
 
         ndk {
             abiFilters += "armeabi-v7a"
@@ -89,7 +89,15 @@ android {
         debug {
             applicationIdSuffix = ".hudtest"
             versionNameSuffix = "-hud-test"
-            signingConfig = signingConfigs.getByName("release")
+            // The car needs the platform key, so a debug build uses it whenever it is present.
+            // Source-only builds (android.yml, a fresh clone) have no keystore: fall back to the
+            // default debug key there so assembleDebug still builds. Release always requires it.
+            if (resolvePlatformKeystore().isFile) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("DiPlay: no platform keystore found; debug APK uses the default debug key " +
+                    "and will not install over a platform-signed build on the car")
+            }
         }
         release {
             isMinifyEnabled = true

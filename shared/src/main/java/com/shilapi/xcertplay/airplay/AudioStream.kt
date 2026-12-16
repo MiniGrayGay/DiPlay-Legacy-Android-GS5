@@ -95,6 +95,8 @@ class AudioStream(
     private fun runData(socket: DatagramSocket, listener: Listener) {
         val stats = StreamReceiveStats("audio type=$streamType", onDiagnostic)
         val buffer = ByteArray(DATAGRAM_BYTES)
+        var lastFailureLogNs = 0L
+        var loggedFailures = 0
         try {
             while (!closed.get()) {
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -145,10 +147,19 @@ class AudioStream(
                     if (failureNumber == 1) {
                         android.util.Log.w(
                             TAG,
-                            "audio stream type=$streamType first decrypt failure " +
-                                "wire=${wire.toHexString()}",
+                            "audio stream type=$streamType first decrypt failure wireBytes=${wire.size}",
                             error,
                         )
+                    }
+                    // The report only saw these as missing audio; count them there, at most every 5 s.
+                    val failureNow = System.nanoTime()
+                    if (failureNumber == 1 || failureNow - lastFailureLogNs >= FAILURE_LOG_INTERVAL_NS) {
+                        lastFailureLogNs = failureNow
+                        runCatching {
+                            onDiagnostic("Audio: stream type=$streamType decrypt failures=+${failureNumber - loggedFailures} " +
+                                "total=$failureNumber decrypted=${decryptedPackets.get()} error=${error.javaClass.simpleName}")
+                        }
+                        loggedFailures = failureNumber
                     }
                     listener.onPacket(wire, null, sample, error)
                     stats.processed()
@@ -160,14 +171,7 @@ class AudioStream(
                     android.util.Log.i(
                         TAG,
                         "audio stream type=$streamType packet=$decryptedNumber sample=$sample " +
-                            "wireBytes=${wire.size} payloadBytes=${payload.size} " +
-                            "payloadHead=${payload.copyOf(minOf(payload.size, 16)).toHexString()}",
-                    )
-                } else if (decryptedNumber % PACKET_LOG_INTERVAL == 0) {
-                    android.util.Log.i(
-                        TAG,
-                        "audio stream type=$streamType decrypted=$decryptedNumber " +
-                            "authFailures=${authenticationFailures.get()}",
+                            "wireBytes=${wire.size} payloadBytes=${payload.size}",
                     )
                 }
                 listener.onPacket(wire, rtp, sample, null)
@@ -202,8 +206,6 @@ class AudioStream(
             ((source[offset + 2].toInt() and 0xff) shl 8) or
             (source[offset + 3].toInt() and 0xff)
 
-    private fun ByteArray.toHexString(): String =
-        joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
     private companion object {
         const val TAG = "xcertplay-usb"
@@ -214,7 +216,8 @@ class AudioStream(
         const val NONCE_LEN = 8
         const val TAIL_LEN = TAG_LEN + NONCE_LEN
         const val FIRST_PACKET_LOG_COUNT = 3
-        const val PACKET_LOG_INTERVAL = 100
+        /** Decrypt failures reach the report at most this often after the first one. */
+        const val FAILURE_LOG_INTERVAL_NS = 5_000_000_000L
     }
 }
 

@@ -97,6 +97,8 @@ class UsbBtBluetoothAdapter(
     private val l2capLayers = ConcurrentHashMap<Int, L2capLayer>()
     /** Issue #281: consecutive L2CAP result=0x4 rejections per ACL handle. */
     private val l2capRejectionCounts = ConcurrentHashMap<Int, AtomicInteger>()
+    /** IKX0YA: recovery policy for consecutive HCI status=0x0d (Limited Resources) ACL failures. */
+    private val aclRecoveryPolicy = UsbBtAclRecoveryPolicy()
 
     /** ACL handle -> active RFCOMM layer (inbound or outbound). */
     private val rfcommLayers = ConcurrentHashMap<Int, RfcommLayer>()
@@ -591,10 +593,13 @@ class UsbBtBluetoothAdapter(
                 throw IOException("ACL connection timeout to $bdAddr")
             }
             if (pending.status != 0) {
+                val failedStatus = pending.status
+                handleAclConnectionFailure(failedStatus, bdAddr)
                 throw IOException(
-                    "ACL connection failed to $bdAddr status=0x${pending.status.toString(16)}",
+                    "ACL connection failed to $bdAddr status=0x${failedStatus.toString(16)}",
                 )
             }
+            aclRecoveryPolicy.recordSuccess()
             val handle = pending.handle
             aclHandleByAddr[key] = handle
             aclRefCount.getOrPut(handle) { AtomicInteger(0) }.incrementAndGet()
@@ -605,6 +610,48 @@ class UsbBtBluetoothAdapter(
             return handle
         } finally {
             pendingAcl.remove(key)
+        }
+    }
+
+    /**
+     * IKX0YA: Back off on HCI status=0x0d (Limited Resources) and flush/reset
+     * the controller after repeated consecutive failures so active reconnect
+     * does not stay wedged in a tight failure loop.
+     */
+    private fun handleAclConnectionFailure(status: Int, bdAddr: String) {
+        when (val action = aclRecoveryPolicy.recordFailure(status)) {
+            is UsbBtAclRecoveryPolicy.Action.None -> return
+            is UsbBtAclRecoveryPolicy.Action.Cooldown -> {
+                val staleHandles = aclHandleByAddr.values.toSet()
+                if (staleHandles.isNotEmpty()) {
+                    UsbBtLog.warn(
+                        appContext, TAG,
+                        "ACL status=0xd (${action.consecutiveCount}/${UsbBtAclRecoveryPolicy.DEFAULT_RESET_THRESHOLD}) for $bdAddr; " +
+                            "dropping ${staleHandles.size} tracked ACL handle(s) and backing off ${action.delayMs}ms",
+                    )
+                    staleHandles.forEach { forceDropAcl(it) }
+                } else {
+                    UsbBtLog.warn(
+                        appContext, TAG,
+                        "ACL status=0xd (${action.consecutiveCount}/${UsbBtAclRecoveryPolicy.DEFAULT_RESET_THRESHOLD}) for $bdAddr; " +
+                            "backing off ${action.delayMs}ms",
+                    )
+                }
+                if (isEnabled()) {
+                    try { Thread.sleep(action.delayMs) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                }
+            }
+            is UsbBtAclRecoveryPolicy.Action.RecoverController -> {
+                UsbBtLog.warn(
+                    appContext, TAG,
+                    "ACL status=0xd reached threshold (${action.consecutiveCount}) for $bdAddr; " +
+                        "re-initializing USB Bluetooth controller to clear baseband resources",
+                )
+                shutdownInternal(unregisterReceivers = false, gracefulRadioOff = false)
+                try { Thread.sleep(action.delayMs) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                val reenabled = runCatching { enable() }.getOrDefault(false)
+                UsbBtLog.log(appContext, TAG, "ACL status=0xd controller recovery complete; reenabled=$reenabled")
+            }
         }
     }
 
@@ -973,6 +1020,7 @@ class UsbBtBluetoothAdapter(
         authLatches.clear()
         encryptLatches.values.forEach { it.countDown() }
         encryptLatches.clear()
+        aclRecoveryPolicy.reset()
         if (wasActive) {
             UsbBtLog.log(appContext, TAG, "USB Bluetooth shut down ${shutdownResults.joinToString(" ")}")
         }

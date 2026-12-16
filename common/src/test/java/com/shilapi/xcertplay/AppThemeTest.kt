@@ -8,8 +8,16 @@ import org.junit.Test
 class AppThemeTest {
     private val schedule = CarPlayNightSchedule(18 * 60, 6 * 60)
 
-    private fun dark(theme: AppTheme, carPlay: CarPlayNightMode, system: Boolean?, minute: Int = 12 * 60) =
-        AppTheme.resolveDark(theme, carPlay, schedule, system, minute)
+    private fun dark(
+        theme: AppTheme,
+        carPlay: CarPlayNightMode,
+        system: Boolean?,
+        minute: Int = 12 * 60,
+        headlightNight: Boolean? = null,
+    ) = AppTheme.resolveDark(
+        theme, carPlay, schedule, system, minute, headlightNight,
+        followHeadlights = headlightNight != null || system == null && carPlay == CarPlayNightMode.AMBIENT,
+    )
 
     @Test fun explicitChoicesIgnoreDayAndNight() {
         assertFalse(dark(AppTheme.LIGHT, CarPlayNightMode.NIGHT, true))
@@ -23,6 +31,17 @@ class AppThemeTest {
         assertFalse(dark(AppTheme.AUTO, CarPlayNightMode.SCHEDULE, true, 12 * 60))
         assertFalse(dark(AppTheme.AUTO, CarPlayNightMode.SYSTEM, false))
         assertTrue(dark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, true))
+    }
+
+    @Test fun guangqiAmbientFollowsTheHeadlightsOnceAReadingExists() {
+        assertTrue(dark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, false, headlightNight = true))
+        assertFalse(dark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, true, headlightNight = false))
+        assertTrue(dark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, null, headlightNight = null))
+    }
+
+    @Test fun guangqiAmbientStaysDarkWithoutAReadingWhateverTheSystemSays() {
+        assertTrue(AppTheme.resolveDark(AppTheme.AUTO, CarPlayNightMode.AMBIENT, schedule, false, 12 * 60,
+            headlightNight = null, followHeadlights = true))
     }
 
     @Test fun automaticStaysDarkWhenTheHeadUnitReportsNoNightMode() {

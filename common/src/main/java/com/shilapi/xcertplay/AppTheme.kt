@@ -11,7 +11,9 @@ import java.util.Calendar
  *
  * Automatic follows that CarPlay setting, so DiPlay and CarPlay turn dark together: day and night
  * as chosen, the schedule by the clock, and the system or the light sensor by the head unit's
- * night mode. A head unit that reports no night mode stays dark, DiPlay's look before this choice.
+ * night mode. On the Guangqi GS5 the ambient choice follows the headlights, and stays dark until a
+ * lamp reading exists. A head unit that reports no night mode stays dark, DiPlay's look before
+ * this choice. DiPlay never follows the phone's appearance.
  */
 enum class AppTheme(val key: String) {
     AUTO("auto"),
@@ -37,6 +39,8 @@ enum class AppTheme(val key: String) {
             AirPlayPersistence.loadCarPlayNightSchedule(context),
             nightModeOrNull(context.resources.configuration.uiMode),
             Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) },
+            GuangqiHeadlight.lastNight,
+            GuangqiHiddenSettings.active,
         )
 
         internal fun resolveDark(
@@ -45,6 +49,8 @@ enum class AppTheme(val key: String) {
             schedule: CarPlayNightSchedule,
             systemNight: Boolean?,
             minuteOfDay: Int,
+            headlightNight: Boolean? = null,
+            followHeadlights: Boolean = false,
         ): Boolean = when (theme) {
             LIGHT -> false
             DARK -> true
@@ -52,7 +58,9 @@ enum class AppTheme(val key: String) {
                 CarPlayNightMode.DAY -> false
                 CarPlayNightMode.NIGHT -> true
                 CarPlayNightMode.SCHEDULE -> schedule.isNight(minuteOfDay)
-                CarPlayNightMode.SYSTEM, CarPlayNightMode.AMBIENT -> systemNight ?: true
+                CarPlayNightMode.SYSTEM -> systemNight ?: true
+                // GS5 headlights: dark until a lamp reading exists; the system value is not used.
+                CarPlayNightMode.AMBIENT -> if (followHeadlights) headlightNight ?: true else systemNight ?: true
             }
         }
 

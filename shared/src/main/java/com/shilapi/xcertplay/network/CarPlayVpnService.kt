@@ -600,22 +600,59 @@ class CarPlayVpnService : VpnService() {
         replacement: AirPlayAttachment,
         listenerReuseAddress: Boolean = false,
     ) {
-        val servers = if (replacement.additionalAddresses.isEmpty()) {
-            listOf(AirPlayPortSelector.bind(replacement.address, replacement.config.port, reuseAddress = listenerReuseAddress) { busy, bound ->
-                Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
-            })
-        } else {
-            try {
-                AirPlayPortSelector.bindAll(listOf(replacement.address) + replacement.additionalAddresses,
-                    replacement.config.port, reuseAddress = listenerReuseAddress) { busy, bound ->
-                    Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
-                }
-            } catch (error: Exception) {
-                Log.w(TAG, "Dual-family AirPlay port bind failed (${error.message}); falling back to primary address ${replacement.address.hostAddress}")
+        val servers = try {
+            if (replacement.additionalAddresses.isEmpty()) {
                 listOf(AirPlayPortSelector.bind(replacement.address, replacement.config.port, reuseAddress = listenerReuseAddress) { busy, bound ->
                     Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
                 })
+            } else {
+                try {
+                    AirPlayPortSelector.bindAll(listOf(replacement.address) + replacement.additionalAddresses,
+                        replacement.config.port, reuseAddress = listenerReuseAddress) { busy, bound ->
+                        Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Dual-family AirPlay port bind failed (${error.message}); falling back to primary address ${replacement.address.hostAddress}")
+                    listOf(AirPlayPortSelector.bind(replacement.address, replacement.config.port, reuseAddress = listenerReuseAddress) { busy, bound ->
+                        Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
+                    })
+                }
             }
+        } catch (error: IOException) {
+            // IKYTK6: after the phone disconnects, the hotspot/P2P interface can drop or
+            // re-address before reconnect starts (EADDRNOTAVAIL), or a strict legacy kernel
+            // can reject binding an IPv6 link-local / bare "::" wildcard without a scope id.
+            // Try wildcard candidates in order (falling back to IPv4 0.0.0.0 if "::" fails)
+            // so the AirPlay control listener always comes up for reconnect.
+            val recoverableBindError = com.shilapi.xcertplay.airplay.isAddressNotAvailable(error) ||
+                com.shilapi.xcertplay.airplay.isLinkLocalScopeError(error)
+            if (!recoverableBindError) throw error
+            val wildcardCandidates = buildList {
+                if (replacement.address !is java.net.Inet4Address) {
+                    runCatching { add(InetAddress.getByAddress(ByteArray(16))) }
+                }
+                add(InetAddress.getByName("0.0.0.0"))
+            }
+            var boundServers: List<ServerSocket>? = null
+            var lastBindError: IOException = error
+            for (wildcard in wildcardCandidates) {
+                if (wildcard == replacement.address) continue
+                try {
+                    val msg = "AirPlay control bind failed at ${replacement.address.hostAddress} (${error.message}); falling back to wildcard ${wildcard.hostAddress}"
+                    Log.w(TAG, msg, error)
+                    runCatching { replacement.listener.onDebugLog(msg) }
+                    boundServers = listOf(
+                        AirPlayPortSelector.bind(wildcard, replacement.config.port, reuseAddress = true) { busy, bound ->
+                            Log.w(TAG, "AirPlay port $busy is in use; listening on $bound instead")
+                        },
+                    )
+                    break
+                } catch (fallbackError: IOException) {
+                    lastBindError = fallbackError
+                    Log.w(TAG, "Wildcard fallback bind failed at ${wildcard.hostAddress}: ${fallbackError.message}")
+                }
+            }
+            boundServers ?: throw lastBindError
         }
         val server = servers.first()
         attachment = replacement.copy(config = replacement.config.copy(port = server.localPort))

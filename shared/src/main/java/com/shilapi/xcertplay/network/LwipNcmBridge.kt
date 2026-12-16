@@ -491,20 +491,7 @@ class LwipNcmBridge(
 
     fun tcpSnapshot(): String = lwipNative.getSnapshot()
 
-    /**
-     * Every [PERF_LOG_INTERVAL_NANOS] while traffic flows, writes one NCM_PERF line to the report:
-     * where time goes on the USB read side, the frame path, the USB write side and inside lwIP.
-     *
-     * rx: urbs/kbps = bulk IN completions and payload rate; waitMs = time blocked on USB;
-     *     ready = completions already done when awaited (reader behind the phone);
-     *     inflight = average reads queued while waiting; busy = share of the window spent
-     *     parsing frames and pushing them through lwIP.
-     * tx: avg/max = one synchronous bulk OUT; busy = share of the window inside bulk OUT;
-     *     queueMax/dropped = TX queue high-water mark and frames lost when it was full.
-     * lwip: errMem must stay 0; maxChain = largest reassembled chunk handed to the relay;
-     *     relayPeak = most bytes waiting for the app; eagain = app reader behind;
-     *     refused/ooseq/minWnd = PCB state when sampled.
-     */
+    /** Keep a short five-second USB timeline in the report while the link is up. */
     private fun maybeLogPerf() {
         val now = System.nanoTime()
         if (now - lastPerfLogNs < PERF_LOG_INTERVAL_NANOS) return
@@ -517,10 +504,20 @@ class LwipNcmBridge(
         val queueMax = txQueueMaxDepth.getAndSet(0)
         val dropped = droppedTxWindow.getAndSet(0)
         val haveNative = lwipNative.readPerfCounters(perfNative)
-        if (window.readCompletions == 0L && window.writeCalls == 0L) return
+        if (window.readCompletions == 0L && window.writeCalls == 0L && ncm.lastBulkInSuccessNs == 0L) return
         val ms = window.windowMillis.coerceAtLeast(1)
         fun pct(part: Long) = part * 100 / ms
         fun kbps(bytes: Long) = bytes * 8 / ms
+        val summary = "NCM_PERF windowMs=$ms rxKbps=${kbps(window.readBytes)} txKbps=${kbps(window.writeBytes)} " +
+            "rxTransfers=${window.readCompletions} txCalls=${window.writeCalls} txDropped=$dropped" +
+            if (haveNative) {
+                " rxDropped=${perfNative[LwipNcmNative.PERF_RX_DROPS]}" +
+                    " pbufFail=${perfNative[LwipNcmNative.PERF_PBUF_ALLOC_FAILS]}" +
+                    " errMem=${perfNative[LwipNcmNative.PERF_RECV_ERR_MEM]}"
+            } else ""
+        Log.i(TAG, summary)
+        runCatching { onDebugLog(summary) }
+        if (!Log.isLoggable(TAG, Log.DEBUG)) return
         val line = buildString {
             append("NCM_PERF windowMs=").append(ms)
             append(" rx: urbs=").append(window.readCompletions)
@@ -557,8 +554,7 @@ class LwipNcmBridge(
                 append(" | lwip: unavailable")
             }
         }
-        Log.i(TAG, line)
-        runCatching { onDebugLog(line) }
+        Log.d(TAG, line)
     }
 
     /**

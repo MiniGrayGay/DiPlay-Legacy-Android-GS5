@@ -401,4 +401,116 @@ class CarPlayNightModeControllerTest {
         }
     }
 
+    private class Lamps(val startsOk: Boolean = true) : CarPlayNightModeController.LightSource {
+        override val available = true
+        override val usesHeadlights = true
+        var starts = 0
+        var receiver: ((Boolean) -> Unit)? = null
+        override fun start(onLux: (Float) -> Unit) = false
+        override fun startNight(onNight: (Boolean) -> Unit): Boolean {
+            starts++
+            receiver = if (startsOk) onNight else null
+            return startsOk
+        }
+        override fun stop() { receiver = null }
+        fun emit(lampsOn: Boolean) { receiver?.invoke(lampsOn) }
+    }
+
+    @Test fun headlightsBecomeNightAfterTheDelayAndDayWhenTheyGoOut() {
+        val lamps = Lamps()
+        val clock = Clock()
+        val output = mutableListOf<Boolean>()
+        val controller = CarPlayNightModeController(lamps, clock, false, output::add)
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        assertEquals(1, lamps.starts)
+        lamps.emit(false)
+        assertFalse(controller.night)
+        lamps.emit(true)
+        clock.advance(4_999)
+        assertFalse(controller.night)
+        clock.advance(1)
+        assertTrue(controller.night)
+        lamps.emit(false)
+        clock.advance(5_000)
+        assertFalse(controller.night)
+        // The first true is the dark look before any reading; it is not reportable.
+        assertEquals(listOf(true, false, true, false), output)
+        assertTrue(controller.reportable)
+    }
+
+    @Test fun aBriefHighBeamDoesNotSwitchNight() {
+        val lamps = Lamps()
+        val clock = Clock()
+        val controller = CarPlayNightModeController(lamps, clock, false, {})
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        lamps.emit(false)
+        lamps.emit(true)
+        clock.advance(2_000)
+        lamps.emit(false)
+        clock.advance(10_000)
+        assertFalse(controller.night)
+        assertTrue(clock.tasks.isEmpty())
+    }
+
+    @Test fun withoutAHeadlightReadingDiPlayStaysDarkAndNothingIsReportable() {
+        val lamps = Lamps(startsOk = false)
+        val clock = Clock()
+        val controller = CarPlayNightModeController(lamps, clock, false, {})
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        assertTrue(controller.night)
+        assertFalse(controller.reportable)
+        controller.systemChanged(false)
+        assertTrue(controller.night)
+        assertFalse(controller.reportable)
+        assertTrue(clock.tasks.isEmpty())
+    }
+
+    @Test fun aSubscribedSourceThatNeverDeliversIsNotReportable() {
+        val lamps = Lamps()
+        val controller = CarPlayNightModeController(lamps, Clock(), false, {})
+        controller.configure(CarPlayNightMode.AMBIENT, false, delaySeconds = 5)
+        controller.resume(false)
+        controller.pause()
+        controller.resume(false)
+        assertEquals(2, lamps.starts)
+        assertTrue(controller.night)
+        assertFalse(controller.reportable)
+    }
+
+    @Test fun theFirstHeadlightReadingIsSentAtOnceEvenWhenItMatchesTheDarkLook() {
+        val lamps = Lamps()
+        val clock = Clock()
+        val output = mutableListOf<Boolean>()
+        val controller = CarPlayNightModeController(lamps, clock, true, output::add)
+        controller.configure(CarPlayNightMode.AMBIENT, true, delaySeconds = 5)
+        controller.resume(true)
+        assertFalse(controller.reportable)
+        assertTrue(output.isEmpty())
+        lamps.emit(true)
+        assertTrue(controller.reportable)
+        assertEquals(listOf(true), output)
+        assertTrue(clock.tasks.isEmpty())
+    }
+
+    @Test fun leavingAutomaticWithoutAReadingReportsTheNewModeEvenIfUnchanged() {
+        val lamps = Lamps(startsOk = false)
+        val output = mutableListOf<Boolean>()
+        val controller = CarPlayNightModeController(lamps, Clock(), false, output::add)
+        controller.configure(CarPlayNightMode.AMBIENT, false)
+        controller.resume(false)
+        assertEquals(listOf(true), output)
+        controller.configure(CarPlayNightMode.NIGHT, false)
+        assertTrue(controller.reportable)
+        assertEquals(listOf(true, true), output)
+    }
+
+    @Test fun aLightSensorStillFallsBackToTheSystemWhenItCannotStart() {
+        val f = Fixture(light = Light(succeeds = false))
+        assertTrue(f.controller.reportable)
+        f.controller.systemChanged(true)
+        assertTrue(f.controller.night)
+    }
 }

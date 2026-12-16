@@ -566,10 +566,12 @@ internal class MicrophoneUplink(
                 " (${stats.silentFrameCount()} frames); future telephony uplinks will use MIC"
             Log.w(TAG, msg)
             onDiagnostic(msg)
+            // Remembered under its own key: the driver's call_mic_compatibility setting stays theirs,
+            // and neither of them decides the call's audio mode any more.
             context?.let { ctx ->
                 runCatching {
-                    val prefs = ctx.getSharedPreferences("xcertplay_airplay", android.content.Context.MODE_PRIVATE)
-                    prefs.edit().putBoolean("call_mic_compatibility", true).apply()
+                    val prefs = ctx.getSharedPreferences(CALL_PREFS, android.content.Context.MODE_PRIVATE)
+                    prefs.edit().putBoolean(KEY_VOICE_COMMUNICATION_SILENT, true).apply()
                 }
             }
         }
@@ -637,6 +639,9 @@ internal class MicrophoneUplink(
          * Later telephony uplinks skip the broken source and use MIC directly.
          */
         @Volatile var voiceCommunicationSilentBroken = false
+        internal const val CALL_PREFS = "xcertplay_airplay"
+        /** Set when VOICE_COMMUNICATION captured only silence; calls then record from MIC. */
+        const val KEY_VOICE_COMMUNICATION_SILENT = "call_mic_voice_communication_silent"
         /** Minimum silent frames before declaring VOICE_COMMUNICATION broken (~4s at 20ms). */
         const val BROKEN_SILENCE_FRAMES = 200L
         /** Rates a standing 48 kHz capture converts to. */

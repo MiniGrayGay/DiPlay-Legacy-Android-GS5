@@ -563,6 +563,14 @@ class Iap2UsbSession internal constructor(
         usbTransferSize(realSdkInt(), USBMUX_READ_CHUNK_BYTES)
     )
     private val syncReadBuffer = ByteArray(USBFS_BULK_URB_CEILING_BYTES)
+    /** See [usbSyncReadLength]: one packet per synchronous read, so a timeout cannot cut a transfer. */
+    private val syncReadLength = usbSyncReadLength(inEndpoint.maxPacketSize, syncReadBuffer.size)
+    @Volatile private var syncReadLengthReported = false
+    // Issue #13: bulkTransfer calls that returned <= 0 before their timeout ran out (only the
+    // reader thread writes these; the summary is reported once, on close).
+    @Volatile private var syncReadEarlyFailures = 0
+    private var syncReadConsecutiveFailures = 0
+    @Volatile private var syncReadMaxConsecutiveFailures = 0
     @Volatile var lastReadSuccessNs = 0L
         private set
     @Volatile var lastWriteSuccessNs = 0L
@@ -709,6 +717,10 @@ class Iap2UsbSession internal constructor(
             closed = true
             readRequest
         }
+        if (syncReadEarlyFailures > 0) runCatching {
+            onDiagnostic("USBMUX sync read failures before timeout total=$syncReadEarlyFailures " +
+                "maxConsecutive=$syncReadMaxConsecutiveFailures lastReadAgoMs=$readSuccessAgoMs")
+        }
         val cancelled = runCatching { requestToCancel?.cancel() }.getOrNull() == true
         // Never issue RELEASEINTERFACE against a detached device, or while a
         // synchronous bulk ioctl still owns this fd on a legacy USB host.
@@ -746,6 +758,10 @@ class Iap2UsbSession internal constructor(
      * The control channel is low-rate, so the pinned-array cost of bulkTransfer is negligible.
      */
     private fun readSynchronously(timeoutMillis: Long): ByteArray? {
+        if (!syncReadLengthReported) {
+            syncReadLengthReported = true
+            runCatching { onDiagnostic("USBMUX sync read length=$syncReadLength maxPacket=${inEndpoint.maxPacketSize}") }
+        }
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000
         while (true) {
             checkOpen()
@@ -754,16 +770,22 @@ class Iap2UsbSession internal constructor(
             if (remainingNanos <= 0) return null
             val remaining = (remainingNanos / 1_000_000).toInt().coerceIn(1, Int.MAX_VALUE)
             val transferred = try {
-                sharedConnection.bulkTransfer(inEndpoint, syncReadBuffer, syncReadBuffer.size, remaining)
+                sharedConnection.bulkTransfer(inEndpoint, syncReadBuffer, syncReadLength, remaining)
             } catch (error: RuntimeException) {
                 throw failSession("USBMUX read failed", error)
             }
             if (transferred > 0) {
                 lastReadSuccessNs = System.nanoTime()
+                syncReadConsecutiveFailures = 0
                 return syncReadBuffer.copyOf(transferred)
             }
             if (transferred <= 0) {
                 if (System.nanoTime() >= deadline) return null
+                syncReadEarlyFailures += 1
+                syncReadConsecutiveFailures += 1
+                if (syncReadConsecutiveFailures > syncReadMaxConsecutiveFailures) {
+                    syncReadMaxConsecutiveFailures = syncReadConsecutiveFailures
+                }
             }
         }
     }
@@ -831,6 +853,22 @@ class Iap2UsbSession internal constructor(
         const val ASYNC_USB_READ_MIN_SDK = Build.VERSION_CODES.N
     }
 }
+
+/**
+ * Length of one synchronous USBMUX read: a single bulk packet. The kernel 3.0 usbfs USBDEVFS_BULK
+ * only copies data back when the transfer succeeds; on a timeout it returns the error and drops what
+ * the transfer had already received. USBMUX has no checksum, so a multi-packet read that times out
+ * half-way loses bytes for good and the next TLS record fails its MAC (#13: BAD_RECORD_MAC). A packet
+ * arrives whole or not at all, so a one-packet read that times out loses nothing.
+ */
+internal fun usbSyncReadLength(maxPacketSize: Int, bufferSize: Int): Int {
+    val packet = if (maxPacketSize in MIN_BULK_PACKET_BYTES..MAX_BULK_PACKET_BYTES) maxPacketSize else HIGH_SPEED_BULK_PACKET_BYTES
+    return minOf(packet, bufferSize)
+}
+
+private const val MIN_BULK_PACKET_BYTES = 8
+private const val MAX_BULK_PACKET_BYTES = 1_024
+private const val HIGH_SPEED_BULK_PACKET_BYTES = 512
 
 internal fun describeUsbEndpoint(endpoint: UsbEndpoint): String =
     "0x${endpoint.address.toString(16)}(direction=${endpoint.direction}," +

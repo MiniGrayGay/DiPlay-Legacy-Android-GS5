@@ -365,6 +365,11 @@
     <string name="your_report_was_saved_to_the_selected_location">Your report was saved to the selected location.</string>
     <string name="cluster_turn_info">Turn-by-turn on the cluster (experimental)</string>
     <string name="cluster_turn_info_description">Sends CarPlay\'s next turn, its distance and the distance left to the car\'s cluster, which shows them where it shows the stock navigation\'s. The iPhone sends no speed limit. Takes effect at once.</string>
+    <string name="settings_stock_maps">Car\'s own maps</string>
+    <string name="settings_stock_maps_off">Leave alone</string>
+    <string name="settings_stock_maps_force_stop">Force stop</string>
+    <string name="settings_stock_maps_disable">Disable</string>
+    <string name="settings_stock_maps_description">For the car\'s own Tencent Maps and AMap. While one of them runs, the cluster can show it instead of CarPlay. Force stop: stopped when DiPlay starts and at each connection; the car may start them again. Disable: turned off, and turned off again at each start and connection, since some cars turn them back on after a restart. Choosing another option turns back on only the maps DiPlay disabled. Takes effect at once.</string>
     <string name="cluster_waiting_for_carplay">DiPlay · waiting for CarPlay</string>
     <string name="cluster_waiting_for_map">DiPlay · waiting for the CarPlay map</string>
     <string name="option_size_huge">Huge</string>
@@ -496,7 +501,9 @@
     <string name="call_voice_filter">Clearer call voices (experimental)</string>
     <string name="call_voice_filter_description">Cuts bass from CarPlay call audio. This may change how voices sound. Applies at the next CarPlay connection.</string>
     <string name="settings_call_mic_compatibility">Call microphone compatibility (experimental)</string>
-    <string name="settings_call_mic_compatibility_description">Uses the standard car microphone input (MIC) and skips communication audio mode switching during calls. Fixes silent microphone on Allwinner and other head units during WeChat or phone calls. Applies at the next CarPlay connection.</string>
+    <string name="settings_call_mic_compatibility_description">Records calls from the standard car microphone input (MIC). Fixes silent microphone on Allwinner and other head units during WeChat or phone calls. Applies at the next CarPlay connection.</string>
+    <string name="settings_call_communication_mode">Switch to communication audio mode during calls</string>
+    <string name="settings_call_communication_mode_description">Puts the head unit in its communication audio mode for each call and may turn the loudspeaker on. Off by default on the Guangqi head unit, whose call audio runs through its own processor. Applies at the next CarPlay connection.</string>
     <string name="smooth_video">Smooth video (experimental)</string>
     <string name="smooth_video_description">Shows each main-screen CarPlay frame at the time the iPhone stamped on it plus a short delay, instead of as soon as it is decoded. The delay adjusts itself so that most frames are decoded in time; frames still not ready by their time are shown at once. Scrolling can look more even, but touches respond later. Picture adjustments do not apply. Reconnects CarPlay.</string>
     <string name="car_button_in_carplay">Car button in CarPlay</string>
@@ -567,7 +574,7 @@
     <string name="settings_carplay_auto_disconnect_bt">Turn off Bluetooth auto-connect while CarPlay is connected (experimental)</string>
     <string name="settings_carplay_auto_disconnect_bt_description">While CarPlay is connected by cable or wirelessly, turns off the car\'s global Bluetooth auto-connect so the car does not page the phone again after the phone drops the call link. DiPlay also disconnects the phone from the car\'s Bluetooth, as the car\'s Bluetooth page does. The Bluetooth radio stays on. The previous switch position comes back when the session ends, or the next time DiPlay opens if the app exits abnormally. Has no effect while CarPlay audio over the car\'s Bluetooth is on. Applies at the next connection.</string>
     <string name="settings_telephony_downlink_via_music">Route the call downlink through the music stream (experimental)</string>
-    <string name="settings_telephony_downlink_via_music_description">Route the call downlink through the music stream instead of the telephony stream, while call mode and the microphone uplink stay unchanged. Use this only if the call downlink is silent on the telephony stream while media audio works. Applies at the next connection.</string>
+    <string name="settings_telephony_downlink_via_music_description">Route the call downlink through the music stream instead of the telephony stream, and skip switching to communication mode. Use this only if the call downlink is silent on the telephony stream while media audio works. Applies at the next connection.</string>
     <string name="settings_announcement_duck_media">Duck media for announcements (experimental)</string>
     <string name="settings_announcement_duck_media_description">While navigation, assistant or call audio is actually playing, lower the media volume inside DiPlay and restore it about a second after the announcement ends. It only affects sound that DiPlay itself plays, and it never changes the system volume. Applies at the next connection.</string>
     <string name="settings_dock_bar_refront">Bring task to front to dismiss the dock bar (experimental)</string>
@@ -620,4 +627,18 @@
     <string name="car_self_test_heard">I heard it</string>
     <string name="car_self_test_not_heard">I did not</string>
     <string name="car_self_test_summary">Done: %1$d passed, %2$d failed, %3$d unsure, %4$d skipped</string>
+    <string name="settings_call_volume">Call volume</string>
+    <string name="settings_siri_volume">Siri volume</string>
+    <string name="settings_audio_sample_rate">Audio sample rate</string>
+    <string name="settings_audio_sample_rate_48000">48 kHz (default)</string>
+    <string name="settings_audio_sample_rate_44100">44.1 kHz</string>
+    <string name="settings_audio_sample_rate_description">Sample rate requested for CarPlay music audio. Switch to 44.1 kHz if your head unit DAC crackles or drifts at 48 kHz. Applies at the next connection.</string>
+    <string name="settings_safe_area_insets">Safe area margins</string>
+    <string name="settings_safe_area_insets_default">Default (0 px)</string>
+    <string name="settings_safe_area_insets_description">Fine-tune top, bottom, left and right CarPlay safe-area margins in 2 px steps unless square corners or a square rotation canvas are in use. Applies at the next connection.</string>
+    <string name="settings_safe_area_top">Top margin</string>
+    <string name="settings_safe_area_bottom">Bottom margin</string>
+    <string name="settings_safe_area_left">Left margin</string>
+    <string name="settings_safe_area_right">Right margin</string>
+    <string name="settings_safe_area_reset">Reset to 0</string>
 </resources>

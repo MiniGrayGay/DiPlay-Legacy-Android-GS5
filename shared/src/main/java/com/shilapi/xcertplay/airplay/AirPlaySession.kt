@@ -151,8 +151,6 @@ class AirPlaySession(
         if (!closed.get()) listener.onVideoFrameRendered(this)
     }
 
-    internal fun logTrace(message: String) = trace(message)
-
     fun start() {
         Thread(::runControl, "airplay-control").apply {
             isDaemon = true
@@ -339,7 +337,6 @@ class AirPlaySession(
             "Content-Type: $PLIST_CONTENT_TYPE\r\n" +
             "Content-Length: ${body.size}\r\n" +
             "CSeq: $eventCseq\r\n\r\n"
-        trace("airplay event tx headers=$head bodyHex=${body.toHex()}")
         return try {
             val bytes = cipher.encrypt(head.toByteArray(Charsets.US_ASCII) + body)
             val output = socket.getOutputStream()
@@ -514,13 +511,10 @@ class AirPlaySession(
                         "airplay rx ${request.method} ${request.path} cseq=$cseq body=${request.body.size}",
                         showInDebugOverlay,
                     )
+                    // The "body=" line above is dropped by DiagnosticRedactor before the report; this
+                    // redactor-safe line is the one that reaches it (it was logcat-only).
                     if (showInDebugOverlay) debugLog(
                         AirPlayControlDiagnostics.request(request.method, request.path, request.body.size),
-                        false,
-                    )
-                    trace(
-                        "airplay control rx headers=${request.headers} " +
-                            "bodyHex=${request.body.toHex()}",
                     )
                     val response = try {
                         handle(request)
@@ -549,10 +543,8 @@ class AirPlaySession(
                     )
                     if (showInDebugOverlay) debugLog(
                         "airplay control response status=${response.status ?: 200} contentBytes=${response.body.size}",
-                        false,
                     )
                     val wire = RtspMessage.buildResponse(request, response)
-                    trace("airplay control tx wireHex=${wire.toHex()}")
                     output.write(cipher?.encrypt(wire) ?: wire)
                     if (cipher == null && pairVerify.controlKeys != null) {
                         val keys = pairVerify.controlKeys!!
@@ -630,7 +622,12 @@ class AirPlaySession(
                     "airplay /info videoInCar=${config.videoInCar} " +
                         "videoPlaybackAllowed=${if (config.videoInCar) VideoInCar.allowed else "not-offered"}",
                 )
-                debugLog("airplay /info displays=${info["displays"]}")
+                val audio = (info["audioFormats"] as? List<*>).orEmpty().mapNotNull(::asMap)
+                val telephony = audio.filter { it["audioType"] == "telephony" }.joinToString(",") { entry ->
+                    "type=${entry["type"]} out=${audioMask(entry["audioOutputFormats"])} " +
+                        "in=${audioMask(entry["audioInputFormats"])}"
+                }
+                debugLog("airplay /info audio telephony=[$telephony]")
                 RtspMessage.Response(
                     headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE),
                     body = BplistCodec.encode(info),
@@ -673,14 +670,6 @@ class AirPlaySession(
         }
     }
 
-    private fun trace(message: String) {
-        try {
-            listener.onDebugLog("TRACE $message")
-        } catch (error: Exception) {
-            Log.w(TAG, "trace log callback failed", error)
-        }
-    }
-
     private fun handleSetup(request: RtspMessage.Request): RtspMessage.Response {
         val dict = try {
             asMap(BplistCodec.decode(request.body)) ?: return RtspMessage.Response(status = 400)
@@ -688,11 +677,10 @@ class AirPlaySession(
             Log.e(TAG, "airplay SETUP plist decode failed body=${request.body.size}", error)
             return RtspMessage.Response(status = 400)
         }
-        debugLog("airplay SETUP keys=${dict.keys.sorted()}")
         val streams = dict["streams"] as? List<*>
         if (streams != null) {
-            val responseStreams = handleStreams(streams)
-            debugLog("airplay SETUP response streams=$responseStreams")
+            val cseq = request.headers["cseq"]?.toLongOrNull()?.toString() ?: "-"
+            val responseStreams = handleStreams(streams, cseq)
             val requestedTypes = streams.mapNotNull { asMap(it)?.get("type")?.let(::long)?.toInt() }
             if (requestedTypes.any { it == STREAM_TYPE_MAIN_SCREEN || it == STREAM_TYPE_ALT_SCREEN } &&
                 requestedTypes.none { it == STREAM_TYPE_MAIN_AUDIO || it == STREAM_TYPE_ALT_AUDIO ||
@@ -701,7 +689,6 @@ class AirPlaySession(
                     "SETUP; audio will start when the iPhone requests it")
             }
             val body = BplistCodec.encode(linkedMapOf("streams" to responseStreams))
-            trace("airplay SETUP response bplistHex=${body.toHex()}")
             return RtspMessage.Response(headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE), body = body)
         }
 
@@ -734,16 +721,15 @@ class AirPlaySession(
         )
     }
 
-    private fun handleStreams(streams: List<*>): List<Any?> {
+    private fun handleStreams(streams: List<*>, cseq: String): List<Any?> {
         val result = arrayListOf<Any?>()
         for (entry in streams) {
             val stream = asMap(entry) ?: continue
             val type = long(stream["type"])?.toInt() ?: continue
-            debugLog("airplay SETUP stream type=$type payload=$stream")
             when (type) {
                 STREAM_TYPE_MAIN_SCREEN, STREAM_TYPE_ALT_SCREEN -> {
                     val port = media.onScreen(this, type, stream)
-                    debugLog("airplay screen stream type=$type dataPort=${port ?: "rejected"}")
+                    debugLog("airplay SETUP screen cseq=$cseq type=$type dataPort=${port ?: "rejected"}")
                     if (port != null) {
                         activeStreams.add(type)
                         if (type == STREAM_TYPE_ALT_SCREEN) beginClusterContent()
@@ -753,9 +739,19 @@ class AirPlaySession(
                     }
                 }
                 STREAM_TYPE_MAIN_AUDIO, STREAM_TYPE_ALT_AUDIO, STREAM_TYPE_MAIN_HIGH_AUDIO -> {
+                    val audioType = string(stream["audioType"]).take(32)
+                        .takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '-' } } ?: "unspecified"
+                    val input = when (val flag = stream["input"]) {
+                        is Boolean -> flag.toString()
+                        is Number -> flag.toLong().toString()
+                        else -> "unspecified"
+                    }
                     val streamResponse = media.onAudio(this, type, stream)
                     debugLog(
-                        "airplay audio stream type=$type accepted=${streamResponse != null} " +
+                        "airplay SETUP audio cseq=$cseq type=$type audioType=$audioType input=$input " +
+                            "format=${audioMask(stream["audioFormat"])} " +
+                            "peerDataPort=${long(stream["dataPort"]) ?: "none"} " +
+                            "accepted=${streamResponse != null} " +
                             "dataPort=${streamResponse?.get("dataPort") ?: "none"} " +
                             "controlPort=${streamResponse?.get("controlPort") ?: "none"}",
                     )
@@ -870,7 +866,6 @@ class AirPlaySession(
             "airplay TEARDOWN types=${types ?: "all"} activeBefore=$activeStreams " +
                 "body=${request.body.size} bytes payload=$decodedBody",
         )
-        trace("airplay TEARDOWN raw${request.body.size}Hex=${request.body.toHex()}")
 
         // Restore wheel input before releasing media resources, which may take time to close.
         if (types == null || STREAM_TYPE_MAIN_SCREEN in types) mainScreenToken = null
@@ -1025,11 +1020,6 @@ class AirPlaySession(
                         "airplay event rx ${message.method} ${message.path} cseq=${message.headers["cseq"] ?: "-"} body=${message.body.size}",
                     )
                     val response = RtspMessage.buildResponse(message, RtspMessage.Response(status = 200))
-                    trace(
-                        "airplay event rx headers=${message.headers} " +
-                            "bodyHex=${message.body.toHex()}",
-                    )
-                    trace("airplay event tx wireHex=${response.toHex()}")
                     synchronized(eventWriteLock) {
                         output.write(cipher.encrypt(response))
                         output.flush()
@@ -1147,9 +1137,6 @@ internal fun safeClose(socket: DatagramSocket?) {
     }
 }
 
-private fun ByteArray.toHex(): String =
-    joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
 private fun asMap(value: Any?): Map<String, Any?>? {
     val map = value as? Map<*, *> ?: return null
     val result = LinkedHashMap<String, Any?>(map.size)
@@ -1160,3 +1147,6 @@ private fun asMap(value: Any?): Map<String, Any?>? {
 private fun string(value: Any?): String = value as? String ?: ""
 
 private fun long(value: Any?): Long? = (value as? Number)?.toLong()
+
+private fun audioMask(value: Any?): String =
+    long(value)?.let { "0x${java.lang.Long.toHexString(it)}" } ?: "none"

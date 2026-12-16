@@ -26,8 +26,10 @@ class ClusterContentTest {
     )
 
     private fun setup(session: AirPlaySession) {
-        session.javaClass.getDeclaredMethod("handleStreams", List::class.java).apply { isAccessible = true }
-            .invoke(session, listOf(mapOf("type" to 111L)))
+        val request = RtspMessage.Request("SETUP", "*", "RTSP/1.0", mapOf("cseq" to "1"),
+            BplistCodec.encode(mapOf("streams" to listOf(mapOf("type" to 111L)))))
+        session.javaClass.getDeclaredMethod("handleSetup", RtspMessage.Request::class.java).apply { isAccessible = true }
+            .invoke(session, request)
     }
 
     private fun teardown(session: AirPlaySession) {

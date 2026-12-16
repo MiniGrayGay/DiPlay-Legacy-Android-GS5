@@ -34,6 +34,18 @@ class VideoStatsTest {
         assertTrue(idleLog.contains("lastShown="))
         assertTrue(stats.lastArrivalMsAgo >= 11_000)
         assertTrue(stats.lastRenderedMsAgo >= 11_000)
+
+        simulatedNow += 5_500_000_000L
+        assertNull(stats.logIfDue())
+
+        stats.onReceived(1000)
+        simulatedNow += 5_500_000_000L
+        val resumedLog = requireNotNull(stats.logIfDue())
+        assertTrue(resumedLog.contains("resumed=true"))
+        assertTrue(resumedLog.contains("shown=0.0fps"))
+
+        simulatedNow += 5_500_000_000L
+        assertTrue(requireNotNull(stats.logIfDue()).contains(" idle "))
     }
 
     @Test

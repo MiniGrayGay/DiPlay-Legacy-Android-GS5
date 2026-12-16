@@ -1,13 +1,14 @@
 name: Android CI
 
 # Runs the unit tests, lint and debug builds named in AGENTS.md so pull
-# requests are gated on them instead of relying on local runs only.
+# requests and pushes to main and dev are gated on them instead of relying
+# on local runs only.
 # Source-only: no signing secrets and no runtime authentication assets are
 # provisioned here (see docs/RELEASE_SIGNING.md and SECURITY.md).
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 

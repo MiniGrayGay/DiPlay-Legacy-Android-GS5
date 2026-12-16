@@ -111,7 +111,9 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -132,7 +134,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var startupAutomationReady = false
     private var startupPrerequisitesRequested = false
     private var startupResumed = false
-    private val secondScreen by lazy { CarPlaySecondScreen(this, ::dismissClusterPresentation) }
+    private val secondScreen by lazy { CarPlaySecondScreen(this) { dismissClusterPresentation("second-screen mirror") } }
     private val guangqiClusterReady by lazy { GuangqiCluster.ReadyReporter(this, ::appendLog) }
     private val startupOverlayPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -709,7 +711,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var nightModeDiagnosticSource = ThemeModeDiagnostics.Source.CARPLAY_MODE
     private val nightModeController by lazy {
         CarPlayNightModeController(
-            light = AndroidAmbientLight(this),
+            light = if (GuangqiHiddenSettings.active) GuangqiHeadlight else AndroidAmbientLight(this),
             scheduler = MainThreadNightModeScheduler(),
             initialNight = darkMode,
             onNightChanged = { night ->
@@ -731,6 +733,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private var restartGeneration = 0
     private var reconnectScheduled = false
     private var sessionLog: SessionLogFile? = null
+    /** Headlight, speed and gear lines into [sessionLog]; cleared on destroy so the activity is not held. */
+    private val vehicleLogSink: (String) -> Unit = { appendLog(it) }
     private var gestureFingerCount = 3
     private var settingsGestureHint: TextView? = null
     private var gestureSequenceActive = false
@@ -750,8 +754,15 @@ class CarPlayHostActivity : ComponentActivity() {
             if (sidePanelShown) mainHandler.postDelayed(this, SIDE_PANEL_REFRESH_MILLIS)
         }
     }
-    private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val airPlayCommandExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    // An activity destroyed while its session moves to the background never reaches shutdown().
+    // Let each worker thread exit when idle instead of keeping it for the life of the process;
+    // a later task starts a new thread, and one thread at a time keeps tasks in order.
+    private val teardownExecutor: ExecutorService = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
+    private val airPlayCommandExecutor: ExecutorService = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+    ).apply { allowCoreThreadTimeOut(true) }
     private val logLines = ArrayDeque<LogEntry>()
     private val expireOldLogLines = Runnable { refreshLogView(System.currentTimeMillis()) }
     private val refreshTurnOverlay = object : Runnable {
@@ -912,7 +923,10 @@ class CarPlayHostActivity : ComponentActivity() {
             addAction("com.android.internal.car.ACTION_CAMERA_STATUS")
             addAction("com.ts.car.backcar")
         }
-        runCatching { registerReceiver(reverseCameraReceiver, reverseFilter) }
+        // These are other head units' ROM broadcasts (Yecon, Mstar, AutoChips, SYU, TS...). The
+        // Guangqi ROM is not one of them, so it does not register them; onDestroy's unregister
+        // is already wrapped in runCatching.
+        if (!GuangqiCluster.present(this)) runCatching { registerReceiver(reverseCameraReceiver, reverseFilter) }
         lastConfiguration = Configuration(resources.configuration)
         darkMode = savedInstanceState?.getBoolean("carplay_night_active")
             ?: nightModeOrNull(resources.configuration.uiMode) ?: false
@@ -1350,11 +1364,11 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun ensureClusterPresentation() {
         // The full main-stream mirror owns the second screen while it is showing.
         if (secondScreen.active) {
-            dismissClusterPresentation()
+            dismissClusterPresentation("second-screen mirror")
             return
         }
         if (!AirPlayPersistence.loadClusterMapEnabled(this)) {
-            dismissClusterPresentation()
+            dismissClusterPresentation("cluster map disabled")
             return
         }
         if (clusterPresentation != null) return
@@ -1363,6 +1377,8 @@ class CarPlayHostActivity : ComponentActivity() {
         if (guangqi) {
             ClusterMapPresentation.reclaimGuangqi()?.let { retained ->
                 retained.rebindSurfaceCallback { surface -> runOnUiThread { onClusterSurface(surface) } }
+                // The listeners still point at the Activity that created it.
+                watchClusterPresentation(retained, guangqi = true)
                 clusterPresentation = retained
                 updateClusterMapShown()
                 retained.setStreamActive(SCREEN_TYPE_ALT in activeScreenStreamTypes)
@@ -1379,17 +1395,11 @@ class CarPlayHostActivity : ComponentActivity() {
         // Guangqi: use applicationContext so the Presentation window outlives this Activity.
         val ctx = if (guangqi) applicationContext else this
         val presentation = ClusterMapPresentation(ctx, display) { surface -> runOnUiThread { onClusterSurface(surface) } }
-        // The system dismisses a presentation when its display goes away; allow a new one on resume.
-        presentation.setOnDismissListener {
-            if (clusterPresentation === presentation) {
-                clusterPresentation = null
-                updateClusterMapShown()
-            }
-            if (guangqi) ClusterMapPresentation.releaseGuangqi()
-        }
+        watchClusterPresentation(presentation, guangqi)
         try {
             presentation.show()
             clusterPresentation = presentation
+            clusterPresentationShownAt = SystemClock.elapsedRealtime()
             if (guangqi) ClusterMapPresentation.retainGuangqi(presentation)
             updateClusterMapShown()
             presentation.setStreamActive(SCREEN_TYPE_ALT in activeScreenStreamTypes)
@@ -1402,6 +1412,48 @@ class CarPlayHostActivity : ComponentActivity() {
             Log.w(ClusterMapPresentation.TAG, "cluster presentation failed", error)
             appendLog("Cluster map: presentation failed ${error.javaClass.simpleName}: ${error.message}")
         }
+    }
+
+    private var clusterPresentationShownAt = 0L
+    private var clusterRebuilds = 0
+    private val rebuildClusterPresentation = Runnable {
+        if (!isDestroyed && !isFinishing) ensureClusterPresentation()
+    }
+
+    /**
+     * The system can still close the layer (display removed, window torn down). While it is
+     * DiPlay's current layer, that is not DiPlay's own closing: build it again a little later, which
+     * also reports ready to the Guangqi cluster again. [dismissClusterPresentation] clears
+     * [clusterPresentation] before it dismisses, so DiPlay's own closing does not rebuild.
+     */
+    private fun watchClusterPresentation(presentation: ClusterMapPresentation, guangqi: Boolean) {
+        presentation.onSystemCancelKept = {
+            runOnUiThread { appendLog("Cluster map: the system tried to close the layer (display metrics changed); kept it") }
+        }
+        presentation.setOnDismissListener {
+            if (guangqi) ClusterMapPresentation.forgetGuangqi(presentation)
+            if (clusterPresentation !== presentation) return@setOnDismissListener
+            appendLog("Cluster map: system dismissed presentation display=${presentation.display.displayId} " +
+                "displayValid=${presentation.display.isValid} surfaceValid=${clusterSurface?.isValid == true}")
+            clusterPresentation = null
+            updateClusterMapShown()
+            scheduleClusterRebuild()
+        }
+    }
+
+    private fun scheduleClusterRebuild() {
+        if (isDestroyed || isFinishing) return
+        // A layer that stayed up for a while starts the count again.
+        if (SystemClock.elapsedRealtime() - clusterPresentationShownAt > CLUSTER_REBUILD_RESET_MILLIS) clusterRebuilds = 0
+        if (clusterRebuilds >= CLUSTER_REBUILD_LIMIT) {
+            appendLog("Cluster map: closed by the system again; stopped after $CLUSTER_REBUILD_LIMIT rebuilds")
+            return
+        }
+        clusterRebuilds++
+        val delay = CLUSTER_REBUILD_DELAY_MILLIS * clusterRebuilds
+        appendLog("Cluster map: closed by the system; rebuilding in ${delay}ms ($clusterRebuilds/$CLUSTER_REBUILD_LIMIT)")
+        mainHandler.removeCallbacks(rebuildClusterPresentation)
+        mainHandler.postDelayed(rebuildClusterPresentation, delay)
     }
 
     private fun applyClusterTurnOverlay() {
@@ -1422,7 +1474,7 @@ class CarPlayHostActivity : ComponentActivity() {
      * @param retain true when the Activity is being destroyed but the cluster should keep showing
      *   (Guangqi: the process stays alive, the Presentation outlives the Activity).
      */
-    private fun dismissClusterPresentation(retain: Boolean = false) {
+    private fun dismissClusterPresentation(reason: String, retain: Boolean = false) {
         val guangqiRetained = retain && GuangqiCluster.present(this) && clusterPresentation != null
         val presentations = listOfNotNull(clusterPresentation)
         clusterPresentation = null
@@ -1433,6 +1485,7 @@ class CarPlayHostActivity : ComponentActivity() {
             // Clear only the decoder surface binding so the Activity can be GC'd.
             presentations.forEach { it.rebindSurfaceCallback {} }
         } else {
+            if (presentations.isNotEmpty()) appendLog("Cluster map: application dismissed presentation reason=$reason")
             presentations.forEach { runCatching { it.dismiss() } }
             if (GuangqiCluster.present(this)) ClusterMapPresentation.releaseGuangqi()
         }
@@ -1760,6 +1813,7 @@ class CarPlayHostActivity : ComponentActivity() {
         removeVideoSurfaceProbe()
         fallbackVideoView?.holder?.removeCallback(fallbackSurfaceCallback)
         mainHandler.removeCallbacks(refreshTurnOverlay)
+        mainHandler.removeCallbacks(rebuildClusterPresentation)
         mainHandler.removeCallbacks(hideDockRunnable)
         AirPlayPersistence.overlaySettingsListener = null
         com.shilapi.xcertplay.hud.NavigationOutputs.setTurnOverlayListener(null)
@@ -1781,7 +1835,7 @@ class CarPlayHostActivity : ComponentActivity() {
             MapMirrors.setStreamActive(false)
         }
         if (MapMirrors.onChanged === mirrorsChanged) MapMirrors.onChanged = null
-        dismissClusterPresentation(retain = CarPlayBackgroundSession.hasSession())
+        dismissClusterPresentation("activity destroyed", retain = CarPlayBackgroundSession.hasSession())
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)
         mainHandler.removeCallbacks(pollConfiguration)
@@ -1790,6 +1844,9 @@ class CarPlayHostActivity : ComponentActivity() {
         fallbackVideoView = null
         fallbackVideoBounds = null
         surfaceBaselineView = null
+        if (com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink === vehicleLogSink) {
+            com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink = null
+        }
         sessionLog?.append("Activity destroyed")
         sessionLog?.close()
         if (crashDiagnosticLog === sessionLog) crashDiagnosticLog = null
@@ -2308,7 +2365,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 manualHotspotPassphrase.isNotEmpty() ->
                 getString(R.string.password_must_be_empty_when_security_is_open)
             manualHotspotSecurity != ManualHotspotSecurity.OPEN &&
-                manualHotspotPassphrase.length !in 8..63 ->
+                // WPA counts the passphrase in bytes: 22 Chinese characters are 66 bytes.
+                manualHotspotPassphrase.encodeToByteArray().size !in 8..63 ->
                 getString(R.string.wpa2_wpa3_password_must_be_8_63_characters)
             else -> null
         }
@@ -2554,10 +2612,15 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog("CarPlay size=${CarPlayUiScale.label(uiScalePercent)} canvas=${scaledDisplay.widthPixels}x${scaledDisplay.heightPixels}")
         val forceSquareCorners = AirPlayPersistence.loadForceSquareCorners(this)
         val display = scaledDisplay.copy(
-            safeArea = if (forceSquareCorners) null else AirPlaySafeArea.toInsets(
-                mapping = AirPlayPersistence.loadSafeAreaRect(this, size.width, size.height),
-                activityWidthPixels = size.width,
-                activityHeightPixels = size.height,
+            safeArea = if (forceSquareCorners) null else AirPlaySafeArea.applyCustomInsets(
+                base = AirPlaySafeArea.toInsets(
+                    mapping = AirPlayPersistence.loadSafeAreaRect(this, size.width, size.height),
+                    activityWidthPixels = size.width,
+                    activityHeightPixels = size.height,
+                    displayWidthPixels = scaledDisplay.widthPixels,
+                    displayHeightPixels = scaledDisplay.heightPixels,
+                ),
+                custom = AirPlayPersistence.loadCustomSafeAreaInsets(this),
                 displayWidthPixels = scaledDisplay.widthPixels,
                 displayHeightPixels = scaledDisplay.heightPixels,
             ),
@@ -2672,6 +2735,7 @@ class CarPlayHostActivity : ComponentActivity() {
             main = declared,
             cluster = clusterDisplayConfig(),
             rightHandDrive = rightHandDrive,
+            entertainmentSampleRate = AirPlayPersistence.loadAudioSampleRate(this),
             hevc = hevcEnabled,
             microphone = microphoneAvailable,
             microphoneOpus = com.shilapi.xcertplay.media.OpusEncoderSupport.isAvailable(),
@@ -2829,6 +2893,8 @@ class CarPlayHostActivity : ComponentActivity() {
             navigationChannel = AirPlayPersistence.loadNavigationAudioChannel(this),
             mediaVolumePercent = AirPlayPersistence.loadMediaVolumePercent(this),
             navigationVolumePercent = AirPlayPersistence.loadNavigationVolumePercent(this),
+            callVolumePercent = AirPlayPersistence.loadCallVolumePercent(this),
+            siriVolumePercent = AirPlayPersistence.loadSiriVolumePercent(this),
             context = this,
             navigationStreamType = navigationStreamType,
             onScreenStreamActiveChanged = { type, active ->
@@ -2847,7 +2913,10 @@ class CarPlayHostActivity : ComponentActivity() {
             onSiriAudioChanged = CarPlayMediaKeys::onSiriAudioChanged,
             callEchoCancellation = AirPlayPersistence.loadCallEchoCancellation(this),
             callVoiceFilter = AirPlayPersistence.loadCallVoiceFilter(this),
-            callMicCompatibility = AirPlayPersistence.loadCallMicCompatibility(this),
+            callMicCompatibility = AirPlayPersistence.loadCallMicCompatibility(this) ||
+                AirPlayPersistence.loadCallMicAutoFallback(this),
+            callCommunicationMode = AirPlayPersistence.loadCallCommunicationMode(this),
+            callRoutingSettings = AirPlayPersistence.describeCallRouting(this),
             // Only a SurfaceView honours release timestamps; smooth video always selects one.
             videoPacingDelayMillis = if (smoothVideo) smoothVideoDelayMillis(fps) else 0,
         )
@@ -2918,7 +2987,9 @@ class CarPlayHostActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     if (controllerGeneration != restartGeneration || startupRetryStopped) return@runOnUiThread
-                    startupRetryBudget.disconnected()
+                    if (startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())) {
+                        appendLog("wireless startup retry budget reset: the ended session had been stable")
+                    }
                     secondScreen.stop()
                     invalidateMainPicture()
                     activeAirPlaySession = null
@@ -2944,7 +3015,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onTransportError(message: String) {
                 runOnUiThread {
                     if (controllerGeneration != restartGeneration || startupRetryStopped) return@runOnUiThread
-                    startupRetryBudget.disconnected()
+                    startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
                     secondScreen.stop()
                     invalidateMainPicture()
                     if (menuOpen) {
@@ -3039,6 +3110,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun adoptBackgroundSession(): Boolean {
+        if (isDestroyed) return false
         val snapshot = CarPlayBackgroundSession.snapshot() ?: return false
         if (snapshot.controller.isClosed()) {
             CarPlayBackgroundSession.clear(snapshot.controller)
@@ -3277,6 +3349,11 @@ class CarPlayHostActivity : ComponentActivity() {
         val session = activeAirPlaySession
         val night = nightModeController.night
         darkMode = night
+        if (!nightModeController.reportable) {
+            // GS5 Automatic with no headlight reading: DiPlay stays dark and the phone is told nothing.
+            appendLog("THEME_DIAGNOSTIC skip source=${source.label} reason=no-headlight-reading")
+            return
+        }
         if (session == null) {
             appendLog("THEME_DIAGNOSTIC request source=${source.label} applied=${if (night) "dark" else "light"} sessionActive=false")
             return
@@ -3797,6 +3874,8 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun maybeStartCarPlay() {
+        // A delayed start can outlive this activity; a destroyed one must not adopt the session.
+        if (isDestroyed) return
         if (shuttingDown.get() || !startupAutomationReady ||
             (startupAutomation != null && !startupPrerequisitesRequested)) return
         if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) {
@@ -3965,6 +4044,9 @@ class CarPlayHostActivity : ComponentActivity() {
             setConnectionStage(if (startupFailure == WirelessStartupFailure.HOTSPOT_CONFIGURATION) reason
                 else "$reason\n${getString(R.string.wireless_startup_retries_exhausted)}")
             appendLog("wireless startup recovery stopped generation=$restartGeneration reason=$startupFailure detail=$reason retries=${startupRetryBudget.retries}")
+            if (startupFailure != WirelessStartupFailure.HOTSPOT_CONFIGURATION) {
+                armSlowRetryAfterExhaustion(restartGeneration)
+            }
             return
         }
         reconnectScheduled = true
@@ -3981,6 +4063,7 @@ class CarPlayHostActivity : ComponentActivity() {
         mainHandler.postDelayed(
             {
                 reconnectScheduled = false
+                if (isDestroyed) return@postDelayed
                 if (menuOpen && generation == restartGeneration) recoveryPendingAfterMenu = true
                 if (
                     shuttingDown.get() ||
@@ -3996,8 +4079,59 @@ class CarPlayHostActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * Keeps paging the iPhone after the startup retry budget is spent.
+     *
+     * The budget latch used to be permanent: once five attempts failed, no
+     * automatic path ever cleared it, and the car never listens for an
+     * incoming RFCOMM connection, so a sleeping iPhone could only be reached
+     * again by user action (retry button, reopen, replug). After a car
+     * restart the phone is often simply slow to wake, and its first
+     * responses arrive after the budget is already gone — the driver then
+     * has to open the iPhone Bluetooth page to get a connection at all.
+     *
+     * This schedules one slow re-attempt. It fires only if the stop is
+     * still in place, the generation is unchanged (a manual retry or any
+     * other restart drops the stale runnable), no session started in the
+     * meantime, and no handshake reset is already running; behind an open
+     * settings menu it defers to the menu-close recovery instead of
+     * restarting underneath the menu. Firing mirrors the manual retry
+     * button (budget reset, stop cleared, full restart), and a fresh
+     * exhaustion re-arms it, so paging continues on a slow cadence until
+     * the phone answers or the user takes over. The wired deterministic
+     * stops and the hotspot-configuration latch never reach here, and the
+     * #359 hard gate is preserved: clearing the stop is this function's
+     * own act, only for the budget-exhausted episode it armed.
+     */
+    private fun armSlowRetryAfterExhaustion(generation: Int) {
+        appendLog("wireless startup budget exhausted; slow retry armed in ${SLOW_RETRY_AFTER_EXHAUSTED_MILLIS}ms generation=$generation")
+        mainHandler.postDelayed(
+            {
+                if (isDestroyed || !CarPlayBackgroundSession.isOwner(this) || shuttingDown.get() ||
+                    generation != restartGeneration || handshakeResetInProgress
+                ) {
+                    return@postDelayed
+                }
+                if (menuOpen) {
+                    recoveryPendingAfterMenu = true
+                    return@postDelayed
+                }
+                if (!startupRetryStopped || activeAirPlaySession != null) return@postDelayed
+                appendLog("wireless slow retry after exhaustion firing generation=$generation")
+                startupRetryBudget.manualRetry()
+                reconnectAttempts = 0
+                clearStartupRetryStop()
+                restartCarPlay(getString(R.string.connecting_to_your_iphone))
+            },
+            SLOW_RETRY_AFTER_EXHAUSTED_MILLIS,
+        )
+    }
+
     /** Full-stack fallback when an AirPlay-only reconnect is unavailable. */
     private fun restartCarPlay(reason: String) {
+        // A destroyed activity can still be the owner until the next one adopts the session; its
+        // queued reconnects must not rebuild the stack on views that are gone.
+        if (isDestroyed) return
         if (!CarPlayBackgroundSession.isOwner(this)) return
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress) return
         // Issue #359: the stop is a hard gate for this connection episode.
@@ -4009,7 +4143,7 @@ class CarPlayHostActivity : ComponentActivity() {
             return
         }
         val size = activeDisplaySize ?: return
-        startupRetryBudget.disconnected()
+        startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
         startupRetryButton?.visibility = View.GONE
         appendLog(reason)
         secondScreen.stop()
@@ -4185,7 +4319,7 @@ class CarPlayHostActivity : ComponentActivity() {
         secondScreen.stop()
         invalidateMainPicture()
         resetSidePanel()
-        startupRetryBudget.disconnected()
+        startupRetryBudget.disconnected(android.os.SystemClock.elapsedRealtime())
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
         val oldController = controller
@@ -4569,8 +4703,6 @@ class CarPlayHostActivity : ComponentActivity() {
             }
             appendLog("Screen stream state: type=$type active=$active generation=$generation")
             if (type == SCREEN_TYPE_ALT) {
-                Log.i(ClusterMapPresentation.TAG, "cluster stream active=$active")
-                appendLog("Cluster map: stream active=$active")
                 clusterPresentation?.setStreamActive(active)
                 MapMirrors.setStreamActive(active)
                 if (active) refreshGuangqiClusterReady("cluster stream started") else syncGuangqiClusterReady()
@@ -4698,6 +4830,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         sessionLog = activeLog
         crashDiagnosticLog = activeLog
+        com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink = vehicleLogSink
     }
 
     /**
@@ -4862,6 +4995,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private companion object {
+        private const val CLUSTER_REBUILD_LIMIT = 5
+        private const val CLUSTER_REBUILD_DELAY_MILLIS = 1_000L // 1 s, 2 s, … 5 s
+        private const val CLUSTER_REBUILD_RESET_MILLIS = 30_000L
         const val SIDE_PANEL_REFRESH_MILLIS = 5_000L
         const val TAG = "xcertplay-usb"
         const val SCREEN_TYPE_MAIN = 110
@@ -4874,6 +5010,11 @@ class CarPlayHostActivity : ComponentActivity() {
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val CONFIGURATION_POLL_INTERVAL_MILLIS = 2_000L
         const val RECONNECT_DELAY_MILLIS = 2_000L
+        // After the startup retry budget is spent on a phone-absence failure
+        // (FIRST_TCP_TIMEOUT / HOTSPOT_NOT_READY), keep paging the iPhone on
+        // this slow cadence instead of latching recovery off forever; see
+        // armSlowRetryAfterExhaustion.
+        const val SLOW_RETRY_AFTER_EXHAUSTED_MILLIS = 60_000L
         /** Issue #315: legacy reverse cold start waits this long after reverse exit before restarting the decoder. */
         const val LEGACY_REVERSE_COLD_START_DELAY_MILLIS = 2_500L
         /** Post-exit restore: debounce before the first focus check, then

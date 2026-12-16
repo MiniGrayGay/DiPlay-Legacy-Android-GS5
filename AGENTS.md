@@ -15,6 +15,7 @@ Run the CI command from `.github/workflows/android.yml` before you report a chan
 Set `ANDROID_HOME` or `local.properties` if Gradle cannot find the SDK.
 
 ### Release Verification
+For each change set on `dev`, increment the last component of the mobile `versionName` and increase `versionCode` by one. Build car APKs with `:mobile:assembleStandaloneRelease`, the MFi assets and the Guangqi platform key. Verify the packaged manifest retains `android:sharedUserId="android.uid.system"`.
 
 Before publishing any Release:
 1. Re-run `./gradlew :mobile:extractReleaseVersionControlInfo --rerun-tasks :mobile:assembleRelease` to guarantee that the generated APK's embedded `META-INF/version-control-info.textproto` points to the target release commit.
@@ -84,15 +85,15 @@ Do not add a new setting to Overview. Add it to its category. Then promote it to
 
 ## Guangqi head unit (GAEI AVNTG2A10)
 
-`main` targets one head unit: Guangqi GS5, GAEI AVNTG2A10, Freescale i.MX6 SABRESD, Android 4.4.2 (API 19), kernel 3.0.35. The app version line is 0.4.x. The install id is `com.shihab.diplay`; the code package is `com.shilapi.xcertplay`. Ship `armeabi-v7a` only (`mobile/build.gradle.kts`).
+`main` targets one head unit: Guangqi GS5, GAEI AVNTG2A10, Freescale i.MX6 SABRESD, Android 4.4.2 (API 19), kernel 3.0.35. The app version line is 0.5.x; `versionName` / `versionCode` in `mobile/build.gradle.kts` are the source of truth. The install id is `com.shihab.diplay`; the code package is `com.shilapi.xcertplay`. Ship `armeabi-v7a` only (`mobile/build.gradle.kts`).
 
 ### Platform identity
 
 The ROM has no USB or VPN permission activity, so an ordinary app never gets USB access. Every car build MUST be platform-signed and MUST keep `android:sharedUserId="android.uid.system"` in `mobile/src/main/AndroidManifest.xml`. Android 4.4 needs v1 signing; v2 is also enabled. Platform certificate SHA-256: `7fbae817b7db24642d8959c347b561c003c6cfde2cb10f909c932f21a4d6d804` (`android@freescale.com`). On this line that change is commit `14bea79`. Commit `256c41d` is the same message on the old `guangqi` branch and is not an ancestor of `main`.
 
-The platform keystore and the MFi certificate are not in this repository. `resolvePlatformKeystore()` in `mobile/build.gradle.kts` uses `ANDROID_KEYSTORE_PATH`, then `platform.jks` / `release-signing.jks` / `release-signing.keystore` in the repo root, then `../../signing/platform.p12` and `../../apps/EngineerMode/platform.jks` in the parent carlife tree. MFi assets come from `DIPLAY_AUTH_ASSETS_DIR`, `.private/runtime-assets`, or `auth-assets`. Debug and release both use that platform signing config. The debug build adds `applicationIdSuffix = ".hudtest"`, so it installs as `com.shihab.diplay.hudtest` and does not update the release system app.
+The platform keystore and the MFi certificate are not in this repository. `resolvePlatformKeystore()` in `mobile/build.gradle.kts` uses `ANDROID_KEYSTORE_PATH`, then `platform.jks` / `release-signing.jks` / `release-signing.keystore` in the repo root, then `../../signing/platform.p12` and `../../apps/EngineerMode/platform.jks` in the parent carlife tree. MFi assets come from `DIPLAY_AUTH_ASSETS_DIR`, `.private/runtime-assets`, or `auth-assets`. Release always uses that platform signing config. Debug uses it when the keystore is found and otherwise falls back to the default debug key (with a build warning), so source-only builds such as `android.yml` still assemble; that APK cannot be installed on the car as a system app. The debug build adds `applicationIdSuffix = ".hudtest"`, so it installs as `com.shihab.diplay.hudtest` and does not update the release system app.
 
-`.github/workflows/android.yml` runs the check command on a push to `main`, on every pull request, and on manual dispatch. It does not provision the keystore or the MFi assets. `.github/workflows/dev-build.yml` builds the car APK on a push to `dev` and on manual dispatch: `assembleStandaloneRelease`, with `offline-mfi` and the platform keystore taken from Actions secrets. The old Guangqi Release Build workflow is disabled and is not this line's build. Publishing a GitHub Release runs `verify-release-apk-version.yml` and `verify-release-signature.yml`. Those check the uploaded APK; they do not build it.
+`.github/workflows/android.yml` runs the check command on a push to `main` or `dev`, on every pull request, and on manual dispatch. It does not provision the keystore or the MFi assets. `.github/workflows/dev-build.yml` builds the car APK on a push to `dev` and on manual dispatch: `assembleStandaloneRelease`, with `offline-mfi` and the platform keystore taken from Actions secrets. Its unit tests block the APK: a failing test stops the build. The old Guangqi Release Build workflow is disabled and is not this line's build. Publishing a GitHub Release runs `verify-release-apk-version.yml` and `verify-release-signature.yml`. Those check the uploaded APK; they do not build it.
 
 Switching `sharedUserId`, or installing the release id over the `.hudtest` id, is not an update. Uninstall first. That clears the app's data.
 
@@ -118,11 +119,13 @@ A plugged-in USB dongle replaces that module for the data channel. `usbbt/` is t
 
 ### Instrument cluster
 
-The cluster is the only other PRESENTATION display (display 1, 1280×720). Show it with a plain `Presentation`. Do not call `setType()` with `TYPE_PHONE` (2002) or `TYPE_SYSTEM_ALERT` (2003): that window lands on the main screen. `ClusterMapPresentation` keeps the Guangqi presentation across Home so the cluster layer stays up.
+The cluster is the only other PRESENTATION display (display 1, 1280×720). Show it with a plain `Presentation`. Do not call `setType()` with `TYPE_PHONE` (2002) or `TYPE_SYSTEM_ALERT` (2003): that window lands on the main screen. `ClusterMapPresentation` keeps the Guangqi presentation across Home so the cluster layer stays up. `Presentation` cancels itself whenever the display's metrics differ from the ones it was created with; on the GS4 this already happens inside `show()` (issue #11). `ClusterMapPresentation.cancel()` therefore keeps the layer while the display still exists. If the system still closes the layer, `CarPlayHostActivity` builds it again after 1 s, 2 s, … (at most 5 times, counted again after 30 s up), which also reports ready again.
 
 Until a navigation source reports ready, the cluster MCU draws its own "导航功能未启动" placeholder and does not composite our layer. Report ready the AMap way, from `GuangqiCluster`: broadcast `AUTONAVI_STANDARD_BROADCAST_SEND` to `gaei.cluster.service` with `KEY_TYPE=10019` and `EXTRA_STATE=1`, then `EXTRA_STATE=3`. Tested on the car: this does not launch AMap, and the cluster then shows our layer. Send `EXTRA_STATE=2` when the layer stops. Do not use the Tencent broadcast (`WECARNAVIAUTO_STANDARD_BROADCAST_SEND`, `KEY_TYPE=2000`): the service launches `com.tencent.wecarnavi`, which then owns the cluster.
 
 The VPU decodes about 37 fps of 720p in total, and SurfaceFlinger alternates the main and cluster layers. On this unit the cluster stream defaults to 4 fps at 100% of 1280×720 (`GuangqiCluster.CLUSTER_FPS`, `CLUSTER_SCALE_PERCENT`). The safe area measured on the car is 964×550 inside that layer: left 158, top 82, right 158, bottom 88. `CarPlayClusterDisplay`'s 30 fps and BYD-panel safe area are the generic defaults and are not used when `gaei.cluster.service` is installed.
+
+A running stock map takes the cluster from our layer. On the GS4 (A39 AVNT, Android 6), `gaei.cluster.service` also opens AMap's cluster widget when we report ready (issues #11, #12). `GuangqiStockMaps` handles the stock Tencent Maps (`com.tencent.wecarnavi`) and AMap (`com.autonavi.amapauto`) as the driver chooses in Settings → cluster map: leave them alone (default), force-stop them, or disable them. The choice is applied when the main process starts and at every CarPlay session, because that head unit turns a disabled map back on after a restart. Leaving "disable" turns back on only the maps DiPlay disabled; maps the driver disabled stay off. While the choice is not "leave alone", `CarPlayStartup` skips its AMap warmup.
 
 Test overrides `debug.diplay.cl.mm`, `debug.diplay.cl.url`, and `debug.diplay.cl.safe` are root `setprop`s and apply at the next CarPlay connection (`GuangqiCluster.Tuning`).
 
@@ -130,7 +133,9 @@ Test overrides `debug.diplay.cl.mm`, `debug.diplay.cl.url`, and `debug.diplay.cl
 
 Read GNSS through `GuangqiNmeaLocationProvider`: LocationManager's `gps` provider and the HAL's NMEA. The receiver is the u-blox on `/dev/ttyACM17` behind `hw/gps.SABRESD.so`. `/dev/athrnmea` (Atheros, `ingsvcd`) is not the receiver in use.
 
-Speed and gear come from `GuangqiVehicleSpeedSource`: `ServiceManager.getService("vehicle")`, `getDefinedPacket` (transact 7). The reply is `[noException][hasPacket][typeId]` and then the fields in DEX alphabetical order. Type 5 is speed (`m_nSpeed`, km/h). Type 10 is gear (`m_byteGear`: 11 S, 12 D, 13 P, 14 R, 15 N). The packet layout lives in the parent carlife tree at `Trumpchi-GS5/docs/can_packet_definitions.txt`, not in this repository.
+Speed and gear come from `GuangqiVehicleSpeedSource` through `GuangqiVehicleUpdates`: `requestVehicleUpdates` (transact 1) on `ServiceManager.getService("vehicle")`. `getPacketDither` must return the type list. A push is `[hasPacket][typeId][fields...]` in DEX alphabetical order. Type 5 is speed (`m_nSpeed`, km/h). Type 10 is gear (`m_byteGear`: 11 S, 12 D, 13 P, 14 R, 15 N). The current packets are read once with `getDefinedPacket` (transact 7), because a subscription reports changes. `$PASCD` goes out once a second, so a steady speed is repeated from the last sample. The packet layout lives in the parent carlife tree at `Trumpchi-GS5/docs/can_packet_definitions.txt`, not in this repository.
+
+Day/night defaults to Automatic (自动, `GuangqiHeadlight`, stored as `ambient`). It subscribes to type 13, `LightStatus`: night while `m_bLowBeamOpen` or `m_bHighBeamOpen` is set. This unit has no light sensor and these packets have no stalk position. After subscribing it reads the current packet once a second until a reading or a push arrives. Until then DiPlay stays dark, its original look, and nothing is sent to the iPhone (`CarPlayNightModeController.reportable`); five failed reads in a row are logged once. DiPlay never follows the phone's appearance. A stored `system` value is read as Automatic. Scheduled, Always night and Always day stay as stored.
 
 The wheel's call (137), hang-up (138), and long-press voice (57) keys never reach an app. `GuangqiCarlifeKeys` takes them the way stock CarLife does: register with the `keyback` service under `com.thundersoft.connectivity.AudioRsManager`, and broadcast the CarLife connected state. It force-stops stock CarLife first, because that service keeps one listener under that name. Taking the keys is opt-in (`WheelIntegrationSettings`). `NavigationOutputs` still owns the turn overlay, the call state those keys read, and the one-second cluster stream tick. Keep the tick until the iPhone has reported the cluster URL.
 
@@ -138,12 +143,13 @@ The wheel's call (137), hang-up (138), and long-press voice (57) keys never reac
 
 These are shared leftovers, not this unit's path. Do not wire them back up for the GS5:
 
-- BYD HUD, DiLink cluster layouts, `LocalAdb`, the USB-permission accessibility service, and `WheelKeyService`. This image has no `android.hardware.bydauto`, no accessibility settings, and adbd does not listen on TCP.
-- The in-app updater. A platform-signed APK will not match an upstream release signature.
-- Upstream notes under `docs/` that still describe BYD. The GS5 behavior is `GuangqiCluster`, `GuangqiAutoConnect`, `GuangqiCarlifeKeys`, `GuangqiNmeaLocationProvider`, and `GuangqiVehicleSpeedSource`.
+- DiLink-specific branches in shared code, such as the day/night configuration workaround and the fallback cluster in `CarPlayHostActivity`, and the experimental DiLink 3 call keys in `CarPlayMediaKeys`. This image has no `android.hardware.bydauto`, no accessibility settings, and adbd does not listen on TCP.
+- Upstream notes under `docs/` that still describe BYD or the upstream auto-updater (`BYD_NAVIGATION.md`, `AUTO_UPDATE.md`). A platform-signed APK will not match an upstream release signature, so the updater is not part of this line. The GS5 behavior is `GuangqiCluster`, `GuangqiAutoConnect`, `GuangqiCarlifeKeys`, `GuangqiNmeaLocationProvider`, and `GuangqiVehicleSpeedSource`.
+
+Already removed from this tree, so there is nothing to keep out: the BYD HUD and its services (`hud/NavigationOutputs.kt` is upstream's `BydNavigationOutputs` without them), `LocalAdb`, the USB-permission accessibility service, `WheelKeyService`, and the in-app updater code.
 
 ### On the car
 
 Remote access goes through `https://avnt.xyun.host` (`/status`, `/exec`, `/file`, `/app`). Send `Authorization: Bearer $CAR_OPERATOR_TOKEN` and never commit the token. Do not open port 55666 with the device token: a new hello disconnects the car. The toolbox has no `head` or `tail`.
 
-A release install logs to `/data/data/com.shihab.diplay/files/logs/diplay.log`. A debug (`.hudtest`) install logs under `/data/data/com.shihab.diplay.hudtest/files/logs/diplay.log`.
+A release install logs to `/data/data/com.shihab.diplay/files/logs/diplay.log`. The GS5 headlight, speed and gear lines reach that file through `GuangqiVehicleLog` (prefix `Vehicle: [tag]`); per-read failures stay in logcat. A debug (`.hudtest`) install logs under `/data/data/com.shihab.diplay.hudtest/files/logs/diplay.log`.

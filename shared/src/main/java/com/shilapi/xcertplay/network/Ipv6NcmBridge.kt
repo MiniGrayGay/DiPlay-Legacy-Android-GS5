@@ -55,20 +55,6 @@ class Ipv6NcmBridge(
     private var loggedOutbound = false
     private var loggedWaitingForPeer = false
     private var inboundLogBudget = 16
-    /**
-     * Issue #95: the report never shows whether the iPhone sends TCP SYN to port 7000 —
-     * the L4 summary only reaches logcat. Mirror a redacted per-packet summary into the
-     * diagnostic report (separate small budget) so the next report can distinguish
-     * "iPhone never sent TCP" from "SYN lost in bridge/TUN/kernel".
-     */
-    private var reportInboundBudget = 8
-    /**
-     * Issue #131: the pre-StartSession mDNS/ICMPv6 chatter eats the whole #95 report
-     * budget, so a TCP SYN arriving later never reaches the exported report and "iPhone
-     * never sent SYN" stays indistinguishable from "SYN lost in bridge/TUN/kernel".
-     * TCP packets draw from this reserved budget first, keeping SYN visibility.
-     */
-    private var reportTcpBudget = 8
     private var outboundLogBudget = 24
     /** Issue #148: keep wired mDNS answers visible without spamming the report. */
     private var mdnsAnswerLogBudget = 6
@@ -107,7 +93,6 @@ class Ipv6NcmBridge(
      */
     val injectedTcpPackets = AtomicInteger(0)
     /** Issue #123: confirm each sampled SYN actually made it into the TUN. */
-    private var tunInjectLogBudget = 8
     @Volatile
     private var lastNaTimeNanos = 0L
     private val running = AtomicBoolean(false)
@@ -271,21 +256,12 @@ class Ipv6NcmBridge(
                     runCatching { onDebugLog(inMsg) }
                     sendUnsolicitedNeighborAdvertisement(force = true, targetMac = ipv6.sourceMac)
                 }
-                if (inboundLogBudget > 0) {
+                if (inboundLogBudget > 0 && Log.isLoggable(TAG, Log.DEBUG)) {
                     inboundLogBudget--
-                    Log.i(TAG, "ncm inbound ${frame.summary(ipv6.payloadOffset)}")
+                    Log.d(TAG, "ncm inbound ${frame.diagnosticSummary(ipv6.payloadOffset)}")
                 }
                 val inboundNextHeader =
                     if (ipv6.payloadLength >= 40) (frame[ipv6.payloadOffset + 6].toInt() and 0xff) else -1
-                if (inboundNextHeader == 6 && reportTcpBudget > 0) {
-                    // Issue #131: TCP packets draw from the reserved budget so a SYN
-                    // arriving after StartSession stays visible in the exported report.
-                    reportTcpBudget--
-                    runCatching { onDebugLog("ncm inbound diag ${frame.diagnosticSummary(ipv6.payloadOffset)}") }
-                } else if (reportInboundBudget > 0) {
-                    reportInboundBudget--
-                    runCatching { onDebugLog("ncm inbound diag ${frame.diagnosticSummary(ipv6.payloadOffset)}") }
-                }
 
                 if (inboundNextHeader == 58 && ipv6.payloadLength >= 48) {
                     val icmpType = frame[ipv6.payloadOffset + 40].toInt() and 0xff
@@ -298,21 +274,9 @@ class Ipv6NcmBridge(
                     }
                 }
 
-                val isTcp = inboundNextHeader == 6
-                if (isTcp) {
-                    val tcpCount = injectedTcpPackets.incrementAndGet()
-                    if (tcpCount == 1) {
-                        val tcpMsg = "WIRED-CHAIN [16/16] first TCP packet injected to TUN (iPhone -> 7000)"
-                        Log.i(TAG, tcpMsg)
-                        runCatching { onDebugLog(tcpMsg) }
-                    }
-                }
+                val firstTcp = inboundNextHeader == 6 && injectedTcpPackets.incrementAndGet() == 1
                 output.write(frame, ipv6.payloadOffset, ipv6.payloadLength)
-                if (isTcp && tunInjectLogBudget > 0) {
-                    // Issue #123: prove the SYN crossed into the kernel's TUN. A throw
-                    // above surfaces through onError instead; reaching here means the
-                    // write completed.
-                    tunInjectLogBudget--
+                if (firstTcp) {
                     val dstPort = if (ipv6.payloadLength >= 44) {
                         ((frame[ipv6.payloadOffset + 42].toInt() and 0xff) shl 8) or
                             (frame[ipv6.payloadOffset + 43].toInt() and 0xff)
@@ -329,8 +293,9 @@ class Ipv6NcmBridge(
                     val checksumOk = tcpChecksumValid(frame, ipv6.payloadOffset, ipv6.payloadLength)
                     runCatching {
                         onDebugLog(
-                            "ncm tun inject tcp bytes=${ipv6.payloadLength} dstPort=$dstPort " +
-                                "dstLocal=$dstLocal tcpChecksum=${if (checksumOk) "ok" else "bad"} ok",
+                            "WIRED-CHAIN [16/16] first TCP packet injected to TUN " +
+                                "bytes=${ipv6.payloadLength} dstPort=$dstPort dstLocal=$dstLocal " +
+                                "tcpChecksum=${if (checksumOk) "ok" else "bad"}",
                         )
                     }
                 }
