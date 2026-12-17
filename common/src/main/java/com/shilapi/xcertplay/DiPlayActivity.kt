@@ -1606,6 +1606,8 @@ class DiPlayActivity : ComponentActivity() {
                 toggle(card, getString(R.string.settings_standing_microphone),
                     getString(R.string.settings_standing_microphone_description), standing.enabled(this)) {
                     standing.setEnabled(this, it)
+                    // Guidance mixing is chosen when the connection starts.
+                    markReconnectNeeded()
                 }
             }
             if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping) && !GuangqiHiddenSettings.active) {
