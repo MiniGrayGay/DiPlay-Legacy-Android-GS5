@@ -632,6 +632,8 @@
     <string name="settings_audio_sample_rate">Audio sample rate</string>
     <string name="settings_audio_sample_rate_48000">48 kHz (default)</string>
     <string name="settings_audio_sample_rate_44100">44.1 kHz</string>
+    <string name="settings_audio_sample_rate_48000_plain">48 kHz</string>
+    <string name="settings_audio_sample_rate_44100_default">44.1 kHz (default)</string>
     <string name="settings_audio_sample_rate_description">Sample rate requested for CarPlay music audio. Switch to 44.1 kHz if your head unit DAC crackles or drifts at 48 kHz. Applies at the next connection.</string>
     <string name="settings_safe_area_insets">Safe area margins</string>
     <string name="settings_safe_area_insets_default">Default (0 px)</string>

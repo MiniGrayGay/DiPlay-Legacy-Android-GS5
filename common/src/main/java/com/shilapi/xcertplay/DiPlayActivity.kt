@@ -1756,14 +1756,16 @@ class DiPlayActivity : ComponentActivity() {
                 bufferPresets.indexOf(AirPlayPersistence.loadMediaBufferMillis(this)).coerceAtLeast(0)) {
                 AirPlayPersistence.saveMediaBufferMillis(this, bufferPresets[it])
             }
-            if (!GuangqiHiddenSettings.active) {
+            run {
                 val sampleRates = AirPlayPersistence.AUDIO_SAMPLE_RATES
+                // Guangqi defaults to 44.1 kHz, so the "(default)" mark moves there.
+                val guangqi = GuangqiHiddenSettings.active
                 choice(
                     card,
                     getString(R.string.settings_audio_sample_rate),
                     listOf(
-                        getString(R.string.settings_audio_sample_rate_48000),
-                        getString(R.string.settings_audio_sample_rate_44100),
+                        getString(if (guangqi) R.string.settings_audio_sample_rate_48000_plain else R.string.settings_audio_sample_rate_48000),
+                        getString(if (guangqi) R.string.settings_audio_sample_rate_44100_default else R.string.settings_audio_sample_rate_44100),
                     ),
                     sampleRates.indexOf(AirPlayPersistence.loadAudioSampleRate(this)).coerceAtLeast(0),
                     reconnects = false,

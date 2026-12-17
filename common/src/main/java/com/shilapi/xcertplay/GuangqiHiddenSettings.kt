@@ -9,7 +9,6 @@ package com.shilapi.xcertplay
  * - CarPlay rotation and its square picture (the screen is fixed in landscape);
  * - right-hand drive (the car is left-hand drive);
  * - the car hotspot group, smooth video and advanced audio channel mapping;
- * - the audio sample rate (the hardware runs at 48 kHz);
  * - the media and navigation audio streams (audio goes through the DSP policy and sources 25/27);
  * - switching to the communication audio mode during calls (the standing microphone decides it:
  *   off enters the mode for each call as 0.4.6 did, on keeps calls in MODE_NORMAL).
@@ -19,6 +18,9 @@ package com.shilapi.xcertplay
  * so "Follow Android system" is not offered. Automatic is the stored ambient value, read from
  * the low beam and high beam (see [GuangqiHeadlight]). A stored system value is read as
  * Automatic. The stored value itself is not rewritten.
+ *
+ * The audio sample rate is shown. It defaults to 44.1 kHz here, the rate of the primary output in
+ * `/etc/audio_policy.conf` (16-bit stereo into the TEF6638); 48 kHz is resampled by AudioFlinger.
  *
  * The unit is recognised the same way as the other Guangqi-only rows: its framework has
  * `android.media.AudioSourceManager`.
