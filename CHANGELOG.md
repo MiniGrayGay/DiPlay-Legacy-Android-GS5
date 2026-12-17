@@ -1,3 +1,8 @@
+# DiPlay 0.5.4.2 — 2026-12-17
+
+- Audio sample rate on the Guangqi GS5: CarPlay music is negotiated at 44.1 kHz by default, the rate of the unit's primary output (`/etc/audio_policy.conf`: 44.1 kHz, 16-bit stereo into the TEF6638). At 48 kHz AudioFlinger resampled every frame. A rate stored earlier is kept; other head units still default to 48 kHz. Applies at the next connection. Not yet checked in the car.
+- The audio sample rate row is shown again on the GS5, with "(default)" on 44.1 kHz. It had been hidden on the belief that the hardware runs at 48 kHz.
+
 # DiPlay 0.5.4.1 — 2026-12-17
 
 - Calls on the Guangqi GS5 are back to the 0.4.6 audio behaviour by default: each CarPlay call switches the head unit to `MODE_IN_COMMUNICATION`, records from its own `VOICE_COMMUNICATION` input and switches back when it ends. 0.4.6 was heard both ways in the car; the switch costs about a second of no sound either way as the call starts. The code that enters and leaves the mode is the same as in 0.4.6.
