@@ -31,13 +31,15 @@ class GuangqiDefaultsTest {
         assertFalse(AirPlayPersistence.loadCarBluetoothAudio(app))
     }
 
-    @Test fun guangqiCallsStayOutOfTheCommunicationMode() {
-        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
-        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = true)
-            .contains("communicationMode=false(default:guangqi)"))
-        AirPlayPersistence.saveCallCommunicationMode(app, true)
+    @Test fun guangqiCallsEnterTheCommunicationModeUnlessTheStandingMicrophoneIsOpen() {
         assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
-        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = true).contains("communicationMode=true(user)"))
+        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = true)
+            .contains("communicationMode=true(guangqi:standing)"))
+        // A value stored from the hidden row is no longer read there.
+        AirPlayPersistence.saveCallCommunicationMode(app, false)
+        assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
+        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = false))
+        assertTrue(AirPlayPersistence.describeCallRouting(app, guangqi = false).contains("communicationMode=false(user)"))
     }
 
     @Test fun otherHeadUnitsKeepTheEarlierModeChoice() {
@@ -52,7 +54,7 @@ class GuangqiDefaultsTest {
         assertTrue(AirPlayPersistence.loadCallMicAutoFallback(app))
         assertFalse(AirPlayPersistence.loadCallMicCompatibility(app))
         assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = false))
-        assertFalse(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
+        assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
     }
 
     @Test fun anEarlierChoiceStays() {
