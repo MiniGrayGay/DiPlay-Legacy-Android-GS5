@@ -69,6 +69,8 @@ internal class GuangqiNavigationSource(
         fun keepMusicLevel(duckDb: Int): String? = null
         /** The DSP policy now in force, null when it cannot be read. */
         fun dspPolicy(): Int? = null
+        /** The car's media and navigation levels (0-30), null when they cannot be read. */
+        fun levels(): Pair<Int, Int>? = null
     }
 
     /** The audio sink's side of the switch: its music, and how long its output buffer is. */
@@ -393,6 +395,14 @@ internal class GuangqiNavigationSource(
 
                 override fun dspPolicy(): Int? = dsp?.let {
                     it.javaClass.getMethod("getAudioStrategy").invoke(it) as? Int
+                }
+
+                override fun levels(): Pair<Int, Int>? = dsp?.let {
+                    // DspManager.getVolume: 0 media, 1 phone, 2 navigation, as the car's sound settings read them.
+                    val volume = it.javaClass.getMethod("getVolume", Int::class.javaPrimitiveType)
+                    val media = volume.invoke(it, 0) as? Int ?: return@let null
+                    val navigation = volume.invoke(it, 2) as? Int ?: return@let null
+                    media to navigation
                 }
 
                 override fun keepMusicLevel(duckDb: Int): String? {

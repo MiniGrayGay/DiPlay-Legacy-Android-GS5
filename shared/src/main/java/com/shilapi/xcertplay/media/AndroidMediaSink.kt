@@ -55,19 +55,32 @@ internal class AudioFocusCoordinator(
     private val mediaFocusExclusive: Boolean = false,
     /** Issue #364: duck media on announcement frame activity (experimental). */
     private val announcementDuckEnabled: Boolean = false,
+    /** Guangqi: DiPlay mixes guidance itself ([GuangqiGuidanceMix]) instead of source 27. */
+    guangqiSelfMix: Boolean = false,
 ) {
     private data class Entry(val channel: AudioChannel, val attributes: Any?, var appliedVolume: Float = FULL_VOLUME)
 
     private val manager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    /** Guangqi: holds the car's navigation source while guidance plays; inert elsewhere. */
-    private val guidanceSource = context?.let { runCatching { GuangqiNavigationSource.get(it) }.getOrNull() }
-        ?.takeIf { it.available }
+    /** Guangqi self-mix: guidance gain and music duck in DiPlay; null otherwise. */
+    private val guidanceMix = if (!guangqiSelfMix) null
+        else context?.let { runCatching { GuangqiGuidanceMix.get(it) }.getOrNull() }?.takeIf { it.available }
+    /** Guangqi: holds the car's navigation source while guidance plays; inert elsewhere and while self-mixing. */
+    private val guidanceSource = if (guidanceMix != null) null
+        else context?.let { runCatching { GuangqiNavigationSource.get(it) }.getOrNull() }?.takeIf { it.available }
     /** Guangqi: holds the car's voice source while Siri or a call would not be heard; inert elsewhere. */
     private val assistantSource = context?.let { runCatching { GuangqiAssistantSource.get(it) }.getOrNull() }
         ?.takeIf { it.available }
     private val assistantTracks = LinkedHashSet<AudioTrack>()
     /** Music lowered by [GuangqiNavigationSource] while the car switches to navigation. */
     private var switchDucking = false
+    /** DiPlay's music during a self-mixed prompt ([GuangqiGuidanceMix]), 1 outside one. */
+    private var guidanceDuckVolume = FULL_VOLUME
+    private val mixMusic = object : GuangqiGuidanceMix.Music {
+        override fun setGuidanceDuck(volume: Float) = setGuidanceDuckVolume(volume)
+
+        override fun navigationLatencyMillis(): Long = outputLatencyMillis(AudioChannel.NAVIGATION,
+            GuangqiNavigationSource.DEFAULT_GUIDANCE_LATENCY_MILLIS)
+    }
     /** Wall clock of the last music PCM write; tells the switch whether music would be heard. */
     @Volatile private var lastMediaPcmNanos = 0L
     private val switchGuard = object : GuangqiNavigationSource.SwitchGuard {
@@ -173,8 +186,8 @@ internal class AudioFocusCoordinator(
         if ((channel == AudioChannel.ASSISTANT || channel == AudioChannel.PHONE) && assistantSource != null && assistantTracks.add(track)) {
             assistantSource.started(track, if (channel == AudioChannel.PHONE) "call" else "Siri", report)
         }
-        // The Guangqi navigation switch lowers music through the same per-track bookkeeping.
-        if (!enabled && !announcementDuckEnabled && guidanceSource == null) return
+        // The Guangqi navigation switch and self-mix lower music through the same per-track bookkeeping.
+        if (!enabled && !announcementDuckEnabled && guidanceSource == null && guidanceMix == null) return
         active[track] = Entry(channel, attributes)
         // Issue #214: navigation alone gets no sound on some head units because the audio
         // output stays muted without focus. Let a lone navigation track take focus to open
@@ -202,12 +215,27 @@ internal class AudioFocusCoordinator(
 
     /** Called before every guidance PCM write, whatever the focus settings; [peak] is its loudest sample. */
     fun onNavigationPcm(peak: Int) {
-        if (!closed) guidanceSource?.onNavigationPcm(report, switchGuard, audible = peak >= AUDIBLE_PEAK)
+        if (closed) return
+        val audible = peak >= AUDIBLE_PEAK
+        if (guidanceMix != null) guidanceMix.onNavigationPcm(report, mixMusic, audible)
+        else guidanceSource?.onNavigationPcm(report, switchGuard, audible)
     }
 
-    /** Guangqi: holds a guidance write until the car has switched to its guidance mode. */
+    /** Guangqi: holds a guidance write until the car has switched to its guidance mode (self-mix: its gain is set). */
     fun awaitGuidance() {
-        if (!closed) guidanceSource?.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+        if (closed) return
+        if (guidanceMix != null) guidanceMix.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+        else guidanceSource?.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+    }
+
+    /** Guangqi self-mix: the gain for guidance PCM now, 0 for muted; null when DiPlay does not mix. */
+    fun guidanceGain(): Float? = if (closed) null else guidanceMix?.gain
+
+    @Synchronized
+    private fun setGuidanceDuckVolume(volume: Float) {
+        if (closed || guidanceDuckVolume == volume) return
+        guidanceDuckVolume = volume
+        setMediaVolume(effectiveMediaVolume())
     }
 
     /** Called on every music PCM write. */
@@ -227,6 +255,7 @@ internal class AudioFocusCoordinator(
         var volume = focusVolume
         if (announcementDucking) volume = minOf(volume, DUCKED_VOLUME)
         if (switchDucking) volume = minOf(volume, SWITCH_DUCKED_VOLUME)
+        if (guidanceDuckVolume < FULL_VOLUME) volume = minOf(volume, guidanceDuckVolume)
         return volume
     }
 
@@ -245,6 +274,8 @@ internal class AudioFocusCoordinator(
         if (closed) return
         closed = true
         guidanceSource?.releaseNow()
+        guidanceMix?.releaseNow()
+        guidanceDuckVolume = FULL_VOLUME
         assistantSource?.endedAll(assistantTracks.toList())
         assistantTracks.clear()
         active.clear()
@@ -2309,6 +2340,8 @@ private class AudioRenderer(
     fun updateVolumePercent(percent: Int) = gainRamper.setUserVolumePercent(percent)
 
     private val pcmChannels = if (format.channels >= 2) 2 else 1
+    /** Guangqi self-mix: guidance gain and limiter; made on the first guidance write that needs it. */
+    private var guidanceGain: GuidanceGain? = null
     // RTP timestamps can tick slower than the decode rate (Opus calls at 16/24 kHz).
     private val rtpClockRate = RtpClock.rate(format.rtpClockRate, format.sampleRate)
     private val voiceFilter = if (voiceFilter && format.sampleRate > 0) VoiceFilter(format.sampleRate, pcmChannels) else null
@@ -3278,6 +3311,11 @@ private class AudioRenderer(
             // words are not played in the media mode, much quieter (GuangqiNavigationSource).
             audioFocusCoordinator.onNavigationPcm(pcm16Peak(data, offset, length))
             audioFocusCoordinator.awaitGuidance()
+            // Self-mix: guidance at the car's navigation loudness, raised or lowered in PCM (GuangqiGuidanceMix).
+            audioFocusCoordinator.guidanceGain()?.let { gain ->
+                val mixer = guidanceGain ?: GuidanceGain(format.sampleRate, pcmChannels).also { guidanceGain = it }
+                mixer.apply(data, offset, length, gain)
+            }
         }
         var written = 0
         while (written < length && running) {
