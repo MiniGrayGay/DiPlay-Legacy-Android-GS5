@@ -1,3 +1,10 @@
+# DiPlay 0.5.4.1 — 2026-12-17
+
+- Calls on the Guangqi GS5 are back to the 0.4.6 audio behaviour by default: each CarPlay call switches the head unit to `MODE_IN_COMMUNICATION`, records from its own `VOICE_COMMUNICATION` input and switches back when it ends. 0.4.6 was heard both ways in the car; the switch costs about a second of no sound either way as the call starts. The code that enters and leaves the mode is the same as in 0.4.6.
+- One setting decides it there: Keep the microphone open (experimental), 麦克风常驻（实验性）, now off by default. On keeps the microphone open for the whole CarPlay session and keeps calls in `MODE_NORMAL`; tested in the car on 0.5.4, the call then stays on the iPhone, with its own microphone and speaker, and the head unit neither records nor plays it, until DiPlay mixes the call itself (docs/SELF_MIX_PLAN.md, stage 2). Each call decides from whether the standing microphone is actually open, so a change applies from the next call without reconnecting.
+- The separate "Switch to communication audio mode during calls" row is hidden on the GS5 and its stored value is not read there; other head units are unchanged. The call routing log line adds `standing=on/off` and reports `communicationMode=true(guangqi:standing)`.
+- Kept from after 0.4.6 in both states: source 25 for calls over the radio or Bluetooth music, and the call playback trim.
+
 # DiPlay 0.5.3.13 — 2026-12-15
 
 - Logs on the Guangqi GS5: the headlight, speed and gear lines now also go into the exported `diplay.log`, not only logcat, prefixed `Vehicle: [tag]`. Headlights: subscribed or subscribe failed, the one line after five missed reads, reading back after misses, the first on/off, vehicle service missing. Speed: subscribed, polling, stopped, subscribe failed, first speed, each gear change. A failed `IVehicleManager` subscribe is written too. Per-read failures stay in logcat only, so a read failing once a second does not fill the file.
