@@ -1570,11 +1570,14 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveCallMicCompatibility(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.settings_call_communication_mode),
-                getString(R.string.settings_call_communication_mode_description),
-                AirPlayPersistence.loadCallCommunicationMode(this)) {
-                AirPlayPersistence.saveCallCommunicationMode(this, it)
-                markReconnectNeeded()
+            // Guangqi: the standing microphone decides the call's audio mode (CallAudioMode).
+            if (!GuangqiHiddenSettings.active) {
+                toggle(card, getString(R.string.settings_call_communication_mode),
+                    getString(R.string.settings_call_communication_mode_description),
+                    AirPlayPersistence.loadCallCommunicationMode(this)) {
+                    AirPlayPersistence.saveCallCommunicationMode(this, it)
+                    markReconnectNeeded()
+                }
             }
             audioFocusControls(card)
             if (com.shilapi.xcertplay.media.GuangqiGuidanceMusic.supported()) {

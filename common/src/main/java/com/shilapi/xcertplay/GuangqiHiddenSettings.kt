@@ -10,7 +10,9 @@ package com.shilapi.xcertplay
  * - right-hand drive (the car is left-hand drive);
  * - the car hotspot group, smooth video and advanced audio channel mapping;
  * - the audio sample rate (the hardware runs at 48 kHz);
- * - the media and navigation audio streams (audio goes through the DSP policy and sources 25/27).
+ * - the media and navigation audio streams (audio goes through the DSP policy and sources 25/27);
+ * - switching to the communication audio mode during calls (the standing microphone decides it:
+ *   off enters the mode for each call as 0.4.6 did, on keeps calls in MODE_NORMAL).
  *
  * Day/night mode offers Automatic (自动), Scheduled, Always night and Always day. Automatic is
  * the default: the unit has no light sensor, and Android 4.4 does not flip the uiMode night bit,

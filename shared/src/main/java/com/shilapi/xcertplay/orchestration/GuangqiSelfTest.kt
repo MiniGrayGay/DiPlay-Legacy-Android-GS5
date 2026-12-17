@@ -115,7 +115,7 @@ class GuangqiSelfTest(context: Context, private val host: Host) {
         val permission = app.checkPermission(Manifest.permission.RECORD_AUDIO, android.os.Process.myPid(), android.os.Process.myUid()) ==
             PackageManager.PERMISSION_GRANTED
         val detail = "DiPlay ${info.versionName}，uid ${android.os.Process.myUid()}，DSP 策略 ${policy()}，" +
-            "CarPlay ${if (host.siri() != null) "已连接" else if (host.connecting()) "正在连接" else "未连接"}，常开麦克风 ${onOff(GuangqiStandingMicrophone.enabled(app))}，" +
+            "CarPlay ${if (host.siri() != null) "已连接" else if (host.connecting()) "正在连接" else "未连接"}，麦克风常驻 ${onOff(GuangqiStandingMicrophone.enabled(app))}，" +
             "正在录音 ${holders().ifEmpty { listOf("无") }.joinToString()}"
         return when {
             audio == null -> fail("$detail；找不到广汽音源管理器")
@@ -132,7 +132,7 @@ class GuangqiSelfTest(context: Context, private val host: Host) {
         val waited = (System.nanoTime() - began) / 1_000_000
         val processor = Cpu()
         val heard = mic.record(CPU_MILLIS)
-        val detail = "${if (mic.shared) "CarPlay 会话的常开麦克风" else "${waited} ms 拿到"}，" +
+        val detail = "${if (mic.shared) "CarPlay 会话的常驻麦克风" else "${waited} ms 拿到"}，" +
             "音量 ${db(SelfTestTone.levelDb(heard))}FS，CPU ${processor.report()}"
         when {
             heard.size < StandingMicrophone.SAMPLE_RATE * 2 * CPU_MILLIS / 1_000 / 2 -> fail("$detail；数据断续，只有 ${heard.size} 字节")
