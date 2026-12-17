@@ -67,10 +67,20 @@ object AirPlayPersistence {
     fun sanitizeAudioSampleRate(rate: Int): Int =
         if (rate == AUDIO_SAMPLE_RATE_44100) AUDIO_SAMPLE_RATE_44100 else AUDIO_SAMPLE_RATE_48000
 
-    fun loadAudioSampleRate(context: Context): Int = sanitizeAudioSampleRate(
+    fun loadAudioSampleRate(context: Context): Int = loadAudioSampleRate(context, GuangqiHiddenSettings.active)
+
+    /**
+     * Guangqi GS5: 44.1 kHz until the driver picks a rate. Its primary output
+     * (`/etc/audio_policy.conf`) runs at 44.1 kHz, 16-bit stereo into the TEF6638, so a 48 kHz
+     * stream is resampled by AudioFlinger. A rate the driver stored earlier is kept.
+     */
+    internal fun loadAudioSampleRate(context: Context, guangqi: Boolean): Int = sanitizeAudioSampleRate(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_48000),
+            .getInt(KEY_AUDIO_SAMPLE_RATE, defaultAudioSampleRate(guangqi)),
     )
+
+    internal fun defaultAudioSampleRate(guangqi: Boolean): Int =
+        if (guangqi) AUDIO_SAMPLE_RATE_44100 else AUDIO_SAMPLE_RATE_48000
 
     fun saveAudioSampleRate(context: Context, rate: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

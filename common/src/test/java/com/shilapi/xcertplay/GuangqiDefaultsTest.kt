@@ -57,6 +57,16 @@ class GuangqiDefaultsTest {
         assertTrue(AirPlayPersistence.loadCallCommunicationMode(app, guangqi = true))
     }
 
+    @Test fun guangqiNegotiatesTheRateItsOutputRunsAt() {
+        assertEquals(44_100, AirPlayPersistence.loadAudioSampleRate(app, guangqi = true))
+        assertEquals(48_000, AirPlayPersistence.loadAudioSampleRate(app, guangqi = false))
+        // A rate stored earlier stays on both.
+        AirPlayPersistence.saveAudioSampleRate(app, 48_000)
+        assertEquals(48_000, AirPlayPersistence.loadAudioSampleRate(app, guangqi = true))
+        AirPlayPersistence.saveAudioSampleRate(app, 44_100)
+        assertEquals(44_100, AirPlayPersistence.loadAudioSampleRate(app, guangqi = false))
+    }
+
     @Test fun anEarlierChoiceStays() {
         AirPlayPersistence.saveWiredKernelTun(app, false)
         WheelIntegrationSettings.setCarPlayCallControls(app, false)
