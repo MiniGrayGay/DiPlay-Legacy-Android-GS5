@@ -34,6 +34,13 @@ object GuangqiStandingMicrophone {
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
+    /**
+     * DiPlay mixes guidance itself for a connection that starts with the microphone on
+     * (`docs/SELF_MIX_PLAN.md` stage 2): guidance and calls play on the music stream and source 27 is
+     * not asked for. Read once per connection, so switching it changes the next one.
+     */
+    fun selfMix(context: Context): Boolean = supported() && enabled(context)
+
     /** Applies to a running session at once; off waits for a call or Siri that is using it. */
     fun setEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()

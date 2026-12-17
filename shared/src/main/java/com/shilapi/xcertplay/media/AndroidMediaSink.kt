@@ -569,7 +569,16 @@ class AndroidMediaSink(
      * decoded. Only a SurfaceView honours the timestamps, so the host sets it with one.
      */
     private val videoPacingDelayMillis: Int = 0,
+    /**
+     * Guangqi, with the standing microphone on at the start of the connection: DiPlay mixes guidance
+     * into the music stream itself and plays calls there too, instead of asking the car for its
+     * navigation source ([GuangqiGuidanceMix], `docs/SELF_MIX_PLAN.md` stage 2). Off: unchanged.
+     */
+    private val guangqiSelfMix: Boolean = false,
 ) : MediaSink {
+    /** Self-mix plays guidance on the music stream, where its gain is DiPlay's own. */
+    private val rendererNavigationStreamType =
+        if (guangqiSelfMix) AudioManager.STREAM_MUSIC else navigationStreamType
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
     private val appContext = context?.applicationContext
@@ -586,6 +595,7 @@ class AndroidMediaSink(
         onAudioDiagnostic,
         mediaFocusExclusive = mediaFocusExclusive,
         announcementDuckEnabled = announcementDuck,
+        guangqiSelfMix = guangqiSelfMix,
     )
 
     /** The media-key session may own Android's current focus request for this same sink. */
@@ -970,11 +980,13 @@ class AndroidMediaSink(
                 // changed while the call runs. The microphone's source does not decide it:
                 // a silent VOICE_COMMUNICATION capture used to turn the mode off for good.
                 // An open standing microphone (Guangqi) keeps the call out of the mode.
-                val mode = CallAudioMode.decide(callCommunicationMode, telephonyDownlinkViaMusic, standing != null)
+                val viaMusic = callDownlinkViaMusic()
+                val mode = CallAudioMode.decide(callCommunicationMode, viaMusic, standing != null)
                 runCatching {
                     onAudioDiagnostic(
                         "Audio: call routing communicationMode=${mode.enter} reason=${mode.reason} " +
-                            "micCompatibility=$callMicCompatibility downlinkViaMusic=$telephonyDownlinkViaMusic " +
+                            "micCompatibility=$callMicCompatibility downlinkViaMusic=$viaMusic " +
+                            "selfMix=$guangqiSelfMix " +
                             "standing=${if (standing != null) "on" else "off"} " +
                             "stream=$id" + (if (callRoutingSettings.isEmpty()) "" else " settings=$callRoutingSettings"),
                     )
@@ -1250,12 +1262,12 @@ class AndroidMediaSink(
         return AudioRenderer(
             format,
             advancedAudioChannelMapping,
-            telephonyDownlinkViaMusic,
+            callDownlinkViaMusic(),
             audioFocusEnabled,
             mediaChannel,
             navigationChannel,
             audioFocusCoordinator,
-            navigationStreamType,
+            rendererNavigationStreamType,
             mediaBufferMillis,
             onAudioDiagnostic,
             echoReference,
@@ -1269,6 +1281,14 @@ class AndroidMediaSink(
     }
 
     init { registerActiveSink(this) }
+
+    /**
+     * The call downlink on the music stream: the experiment, self-mix, or (Guangqi) a standing
+     * microphone switched on during this connection. With the microphone open a call stays in
+     * MODE_NORMAL, where the voice-call stream reached nothing in the car (0.5.4).
+     */
+    private fun callDownlinkViaMusic(): Boolean = telephonyDownlinkViaMusic || guangqiSelfMix ||
+        com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current() != null
 
     internal fun volumePercentFor(format: AudioFormat): Int = resolveVolumePercent(
         format = format,

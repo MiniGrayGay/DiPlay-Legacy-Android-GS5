@@ -2919,6 +2919,8 @@ class CarPlayHostActivity : ComponentActivity() {
             callRoutingSettings = AirPlayPersistence.describeCallRouting(this),
             // Only a SurfaceView honours release timestamps; smooth video always selects one.
             videoPacingDelayMillis = if (smoothVideo) smoothVideoDelayMillis(fps) else 0,
+            // Guangqi: the standing microphone on at connection time also means DiPlay mixes guidance.
+            guangqiSelfMix = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.selfMix(this),
         )
     }
 
