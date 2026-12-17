@@ -929,6 +929,8 @@ class AndroidMediaSink(
     override fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {
         // This callback runs on the downlink thread; microphone failures must not stop playback.
         try {
+            // Read once: the same answer decides the call's audio mode and where it records from.
+            val standing = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current()
             if (config.audioType == "telephony") {
                 // Issue #290: the call volume boost does not need the communication
                 // mode, so it runs even when mic compatibility skips the mode.
@@ -936,11 +938,13 @@ class AndroidMediaSink(
                 // The audio mode is its own setting, decided here once per call and not
                 // changed while the call runs. The microphone's source does not decide it:
                 // a silent VOICE_COMMUNICATION capture used to turn the mode off for good.
-                val mode = CallAudioMode.decide(callCommunicationMode, telephonyDownlinkViaMusic)
+                // An open standing microphone (Guangqi) keeps the call out of the mode.
+                val mode = CallAudioMode.decide(callCommunicationMode, telephonyDownlinkViaMusic, standing != null)
                 runCatching {
                     onAudioDiagnostic(
                         "Audio: call routing communicationMode=${mode.enter} reason=${mode.reason} " +
                             "micCompatibility=$callMicCompatibility downlinkViaMusic=$telephonyDownlinkViaMusic " +
+                            "standing=${if (standing != null) "on" else "off"} " +
                             "stream=$id" + (if (callRoutingSettings.isEmpty()) "" else " settings=$callRoutingSettings"),
                     )
                 }
@@ -966,7 +970,7 @@ class AndroidMediaSink(
                     echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE && !callMicCompatibility) callEchoReferences[id] else null,
                     callMicCompatibility = callMicCompatibility,
                     context = appContext,
-                    standing = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current(),
+                    standing = standing,
                 )
             }
             if (!uplink.start()) {

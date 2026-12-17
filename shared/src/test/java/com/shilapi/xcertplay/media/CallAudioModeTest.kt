@@ -17,4 +17,12 @@ class CallAudioModeTest {
         assertFalse(decision.enter)
         assertEquals("downlink-via-music", decision.reason)
     }
+
+    @Test fun anOpenStandingMicrophoneKeepsTheCallOutOfTheMode() {
+        assertEquals(CallAudioMode.Decision.SKIP_STANDING,
+            CallAudioMode.decide(communicationModeSetting = true, downlinkViaMusic = false, standingMicrophone = true))
+        assertTrue(CallAudioMode.decide(communicationModeSetting = true, downlinkViaMusic = false, standingMicrophone = false).enter)
+        assertEquals(CallAudioMode.Decision.SKIP_DOWNLINK_VIA_MUSIC,
+            CallAudioMode.decide(communicationModeSetting = true, downlinkViaMusic = true, standingMicrophone = true))
+    }
 }
