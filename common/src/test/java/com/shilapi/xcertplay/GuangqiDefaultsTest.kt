@@ -24,7 +24,7 @@ class GuangqiDefaultsTest {
         assertTrue(AirPlayPersistence.loadCarplayAutoDisconnectBt(app))
         assertTrue(WheelIntegrationSettings.carPlayCallControls(app))
         assertTrue(GuangqiVolumeTakeover.enabled(app))
-        assertTrue(GuangqiStandingMicrophone.enabled(app))
+        assertFalse(GuangqiStandingMicrophone.enabled(app))
         assertEquals(300, AirPlayPersistence.loadMediaBufferMillis(app))
         assertFalse(AirPlayPersistence.loadCallEchoCancellation(app))
         assertFalse(AirPlayPersistence.loadCallMicCompatibility(app))
