@@ -2252,6 +2252,8 @@ class CarPlayController(
     private fun wirelessSessionListener(generation: Int, watchdog: FirstTcpWatchdog): AirPlaySessionListener =
         object : AirPlaySessionListener by sessionListener {
             private var reportedFrameSession: AirPlaySession? = null
+            /** /feedback heartbeats: only slow ones log in full; the rest are counted every 5 s. */
+            private val rtspFolder = RepetitiveLogFolder("RTSP folded")
 
             override fun onTcpAccepted(event: AirPlayTcpAccepted) {
                 if (isStaleWirelessRun(generation)) return
@@ -2271,14 +2273,22 @@ class CarPlayController(
                 if (isStaleWirelessRun(generation)) return
                 val inFlight = wirelessAirPlayRequestsInFlight.incrementAndGet()
                 wirelessLastAirPlayActivityMs.set(SystemClock.elapsedRealtime())
-                wirelessDiagnostic("RTSP request start method=$method path=$path cseq=$cseq inFlight=$inFlight")
+                // A heartbeat start is only worth a line when another request is still in flight.
+                if (!isFeedback(path) || inFlight > 1) {
+                    wirelessDiagnostic("RTSP request start method=$method path=$path cseq=$cseq inFlight=$inFlight")
+                }
             }
 
             override fun onControlRequestCompleted(method: String, path: String, cseq: String, elapsedMillis: Long) {
                 if (isStaleWirelessRun(generation)) return
                 val inFlight = wirelessAirPlayRequestsInFlight.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
                 wirelessLastAirPlayActivityMs.set(SystemClock.elapsedRealtime())
-                wirelessDiagnostic("RTSP handler done method=$method path=$path cseq=$cseq elapsedMs=$elapsedMillis inFlight=$inFlight")
+                val line = "RTSP handler done method=$method path=$path cseq=$cseq elapsedMs=$elapsedMillis inFlight=$inFlight"
+                if (!isFeedback(path) || elapsedMillis > SLOW_FEEDBACK_MILLIS) {
+                    wirelessDiagnostic(line)
+                } else {
+                    rtspFolder.offer("feedback", line, elapsedMillis).forEach { wirelessDiagnostic(it) }
+                }
             }
 
             override fun onTransportError(message: String) {
@@ -2304,6 +2314,7 @@ class CarPlayController(
 
             override fun onSessionEnded(session: AirPlaySession) {
                 if (isStaleWirelessRun(generation)) return
+                rtspFolder.flush().forEach { wirelessDiagnostic(it) }
                 wirelessDiagnostic("AirPlay session ended activeSessionPresent=${activeSession != null}")
                 wirelessLinkStats?.stop()
                 if (activeSession == null) {
@@ -2438,6 +2449,8 @@ class CarPlayController(
             closeBluetoothBootstrapTransport()
         }, delayMillis, TimeUnit.MILLISECONDS)
     }
+
+    private fun isFeedback(path: String) = path == "/feedback"
 
     private fun wirelessDiagnostic(message: String) {
         debugLog(message)
@@ -4505,6 +4518,8 @@ class CarPlayController(
         private const val NO_IPHONE_DEVICES_LOG_INTERVAL_MILLIS = 10_000L
         private const val WIRELESS_HANDOFF_TIMEOUT_MILLIS = 45_000L
         private const val WIRELESS_BOOTSTRAP_RELEASE_QUIET_MILLIS = 2_500L
+        /** A /feedback heartbeat slower than this still logs in full. */
+        private const val SLOW_FEEDBACK_MILLIS = 100L
         private const val WIRELESS_BOOTSTRAP_RELEASE_RECHECK_MILLIS = 1_000L
         private const val WIRELESS_TCP_BT_RELEASE_DELAY_MILLIS = 1_000L
         private const val WIRELESS_SESSION_RECOVERY_INITIAL_MILLIS = 15_000L
