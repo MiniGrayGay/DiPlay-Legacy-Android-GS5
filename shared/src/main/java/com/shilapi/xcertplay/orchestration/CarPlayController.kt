@@ -64,6 +64,7 @@ import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotManager
 import com.shilapi.xcertplay.network.WirelessInterfaceDiagnostics
+import com.shilapi.xcertplay.network.WirelessLinkStats
 import com.shilapi.xcertplay.network.WirelessReceiveDiagnostics
 import com.shilapi.xcertplay.network.WirelessStartupPolicy
 import com.shilapi.xcertplay.network.WirelessStartupException
@@ -312,6 +313,8 @@ class CarPlayController(
         Thread(task, "diplay-first-tcp-timeout").apply { isDaemon = true }
     }.apply { if (realSdkInt() >= 21) removeOnCancelPolicy = true }
     @Volatile private var wirelessDiagnostics: WirelessStartupDiagnostics? = null
+    /** 5 s link/CPU lines while a wireless session is active; wired sessions never create it. */
+    @Volatile private var wirelessLinkStats: WirelessLinkStats? = null
     @Volatile private var bluetoothSocket: BluetoothSocket? = null
     @Volatile private var bluetoothStream: BlockingDuplexByteStream? = null
     @Volatile private var wirelessTunnelChannel: Iap2Session? = null
@@ -1607,6 +1610,11 @@ class CarPlayController(
                 log = { message -> if (!isStaleWirelessRun(generation)) debugLog(message) },
             )
             wirelessDiagnostics = diagnostics
+            wirelessLinkStats?.close()
+            wirelessLinkStats = WirelessLinkStats(
+                hotspotInfo.interfaceName,
+                log = { message -> if (!isStaleWirelessRun(generation)) debugLog(message) },
+            )
             onStatus(
                 CarPlayStatus.HotspotReady(
                     ssid = hotspotInfo.ssid,
@@ -2281,6 +2289,7 @@ class CarPlayController(
                     it.sessionActive()
                     it.close()
                 }
+                wirelessLinkStats?.start()
                 wirelessConnectionProof.activate(generation, session)
                 // Keep wirelessActiveReported false until maybeCompleteWirelessHandoff() closes
                 // the Bluetooth bootstrap after the tunneled iAP2 channel is ready.
@@ -2290,6 +2299,7 @@ class CarPlayController(
             override fun onSessionEnded(session: AirPlaySession) {
                 if (isStaleWirelessRun(generation)) return
                 wirelessDiagnostic("AirPlay session ended activeSessionPresent=${activeSession != null}")
+                wirelessLinkStats?.stop()
                 if (activeSession == null) {
                     watchdog.onTcpClosedBeforeEstablished()
                 }
@@ -3958,6 +3968,9 @@ class CarPlayController(
             val diagnostics = wirelessDiagnostics
             wirelessDiagnostics = null
             diagnostics?.close()
+            val linkStats = wirelessLinkStats
+            wirelessLinkStats = null
+            linkStats?.close()
             wirelessConnectionProof.clear()
             media.setIapTunnelHandler(null)
             val activeTunnel = wirelessTunnelChannel
