@@ -507,10 +507,6 @@ class CarPlayController(
         }
 
         override fun onCommand(session: AirPlaySession, type: String, params: Map<String, Any?>) {
-            val deviceId = params["deviceID"] as? String ?: params["deviceIdentifier"] as? String
-            debugLog(
-                "AirPlay command type=$type params=${params.keys.sorted().joinToString(",")} deviceId=${if (deviceId != null) "[address]" else "none"}",
-            )
             if (
                 config.transport == CarPlayTransport.WIRELESS &&
                 !closed &&
