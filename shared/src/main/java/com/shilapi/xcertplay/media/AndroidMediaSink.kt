@@ -571,8 +571,9 @@ class AndroidMediaSink(
     private val videoPacingDelayMillis: Int = 0,
     /**
      * Guangqi, with the standing microphone on at the start of the connection: DiPlay mixes guidance
-     * into the music stream itself and plays calls there too, instead of asking the car for its
-     * navigation source ([GuangqiGuidanceMix], `docs/SELF_MIX_PLAN.md` stage 2). Off: unchanged.
+     * into the music stream itself instead of asking the car for its navigation source
+     * ([GuangqiGuidanceMix], `docs/SELF_MIX_PLAN.md` stage 2). Calls follow the standing microphone
+     * itself ([callDownlinkViaMusic]). Off: unchanged.
      */
     private val guangqiSelfMix: Boolean = false,
 ) : MediaSink {
@@ -1283,11 +1284,13 @@ class AndroidMediaSink(
     init { registerActiveSink(this) }
 
     /**
-     * The call downlink on the music stream: the experiment, self-mix, or (Guangqi) a standing
-     * microphone switched on during this connection. With the microphone open a call stays in
-     * MODE_NORMAL, where the voice-call stream reached nothing in the car (0.5.4).
+     * The call downlink on the music stream: the experiment, or (Guangqi) the standing microphone
+     * open right now. With the microphone open a call stays in MODE_NORMAL, where the voice-call
+     * stream reached nothing in the car (0.5.4). Self-mix alone does not decide it: the switch
+     * changes calls at once, so a microphone turned off (or never opened) mid-connection sends the
+     * next call back to the communication mode.
      */
-    private fun callDownlinkViaMusic(): Boolean = telephonyDownlinkViaMusic || guangqiSelfMix ||
+    private fun callDownlinkViaMusic(): Boolean = telephonyDownlinkViaMusic ||
         com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current() != null
 
     internal fun volumePercentFor(format: AudioFormat): Int = resolveVolumePercent(
