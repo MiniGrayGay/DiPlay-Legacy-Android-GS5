@@ -2400,6 +2400,8 @@ private class AudioRenderer(
     private var firstPcmWriteReported = false
     private val packetsReceived = AtomicInteger()
     private val packetsDropped = AtomicInteger()
+    /** Sequence numbers that never arrived; with no concealment each one is a skipped frame. */
+    private val sequenceGaps = RtpSequenceGaps()
     private val lastArrivalNs = AtomicLong()
     private val maxArrivalGapMs = AtomicLong()
     private val frameBytes = if (format.channels >= 2) 4 else 2
@@ -2448,6 +2450,7 @@ private class AudioRenderer(
     fun submit(rtp: ByteArray, sample: Int) {
         if (started) {
             packetsReceived.incrementAndGet()
+            sequenceGaps.onPacket(rtp)
             val now = System.nanoTime()
             val previous = lastArrivalNs.getAndSet(now)
             if (previous != 0L) {
@@ -3471,7 +3474,8 @@ private class AudioRenderer(
             "sampleRate=${currentTrack?.sampleRate ?: format.sampleRate} " +
             "trackBufferFrames=${if (realSdkInt() >= 23) currentTrack?.bufferSizeInFrames ?: -1 else -1} " +
             "rx=${packetsReceived.getAndSet(0)} " +
-            "dropped=${packetsDropped.getAndSet(0)} underruns=+${underruns - statsLastUnderruns} queue=${queue.size} " +
+            "dropped=${packetsDropped.getAndSet(0)} seqSkipped=${sequenceGaps.takeSkipped()} " +
+            "seqLate=${sequenceGaps.takeLate()} underruns=+${underruns - statsLastUnderruns} queue=${queue.size} " +
             "playing=$playbackStarted maxGapMs=${maxArrivalGapMs.getAndSet(0)} " +
             "sinceRxMs=${if (lastRx == 0L) -1 else (now - lastRx) / 1_000_000L} maxWriteMs=$maxWriteMs " +
             "writtenFrames=$writtenFramesThisWindow pcmPeak=$pcmPeakThisWindow totalWrittenFrames=$totalWrittenFrames " +
