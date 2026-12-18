@@ -580,6 +580,8 @@ class AndroidMediaSink(
     /** Self-mix plays guidance on the music stream, where its gain is DiPlay's own. */
     private val rendererNavigationStreamType =
         if (guangqiSelfMix) AudioManager.STREAM_MUSIC else navigationStreamType
+    /** No navigation channel override while self-mixing, so a saved channel cannot move guidance off music. */
+    private val rendererNavigationChannel = if (guangqiSelfMix) 0 else navigationChannel
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
     private val appContext = context?.applicationContext
@@ -1266,7 +1268,7 @@ class AndroidMediaSink(
             callDownlinkViaMusic(),
             audioFocusEnabled,
             mediaChannel,
-            navigationChannel,
+            rendererNavigationChannel,
             audioFocusCoordinator,
             rendererNavigationStreamType,
             mediaBufferMillis,
