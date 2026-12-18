@@ -387,6 +387,8 @@ class CarPlayController(
                 GuangqiVolumeTakeover.sessionStarted(::debugLog)
                 GuangqiStockMaps.sessionStarted(appContext, ::debugLog)
                 GuangqiStandingMicrophone.sessionStarted(appContext, this@CarPlayController, ::debugLog)
+                runCatching { com.shilapi.xcertplay.media.GuangqiDspWatch.get(appContext) }.getOrNull()
+                    ?.sessionStarted { line -> debugLog(line) }
                 com.shilapi.xcertplay.glance.CarPlayGlance.setConnected(true)
                 // The gear may have changed since /info.
                 if (videoListener != null) {
@@ -468,6 +470,7 @@ class CarPlayController(
             GuangqiCarlifeKeys.sessionEnded(appContext, this@CarPlayController)
             GuangqiVolumeTakeover.sessionEnded()
             GuangqiStandingMicrophone.sessionEnded(this@CarPlayController)
+            runCatching { com.shilapi.xcertplay.media.GuangqiDspWatch.get(appContext) }.getOrNull()?.sessionEnded()
             uiListener?.onSessionEnded(session)
         }
 

@@ -69,6 +69,8 @@ internal class GuangqiNavigationSource(
         fun keepMusicLevel(duckDb: Int): String? = null
         /** The DSP policy now in force, null when it cannot be read. */
         fun dspPolicy(): Int? = null
+        /** The car's current audio source id (`getCurrentAudioSource`), null when it cannot be read. */
+        fun currentSource(): Int? = null
         /** The car's media and navigation levels (0-30), null when they cannot be read. */
         fun levels(): Pair<Int, Int>? = null
     }
@@ -375,6 +377,8 @@ internal class GuangqiNavigationSource(
             val manager = managerClass.getConstructor(Context::class.java).newInstance(app)
             val request = managerClass.getMethod("requestAudioSource", listenerClass, Int::class.javaPrimitiveType)
             val abandon = managerClass.getMethod("abandonAudioSource", Int::class.javaPrimitiveType)
+            // Used by the car's own settings app (CarPmService); optional so an older image still works.
+            val current = runCatching { managerClass.getMethod("getCurrentAudioSource") }.getOrNull()
             val audio = app.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val dsp = app.getSystemService("dsp")
             object : CarAudioSourceApi {
@@ -392,6 +396,8 @@ internal class GuangqiNavigationSource(
                 }
 
                 override fun abandon(sourceId: Int): Int = abandon.invoke(manager, sourceId) as? Int ?: 0
+
+                override fun currentSource(): Int? = current?.invoke(manager) as? Int
 
                 override fun dspPolicy(): Int? = dsp?.let {
                     it.javaClass.getMethod("getAudioStrategy").invoke(it) as? Int
