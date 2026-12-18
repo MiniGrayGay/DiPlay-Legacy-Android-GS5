@@ -2195,6 +2195,8 @@ class CarPlayController(
         return try {
             tunnelExecutor.execute {
                 try {
+                    // Periodic forwarded frames (about 5/s) become one count line every 5 s.
+                    val iapFolder = RepetitiveLogFolder("iAP tunnel iap2 rx counts")
                     val result = Iap2WirelessControlClient(
                         session = channel,
                         mfi = Iap2MfiAuthenticationClient(mfi),
@@ -2208,8 +2210,16 @@ class CarPlayController(
                             onWirelessTunnelReady(generation)
                         },
                         onIncoming = ::onRouteFrame,
-                        onProgress = { message -> debugLog("iAP tunnel $message") },
+                        onProgress = { message ->
+                            val id = RepetitiveLogFolder.bareIapRxId(message)
+                            if (id == null) {
+                                debugLog("iAP tunnel $message")
+                            } else {
+                                iapFolder.offer(id, "iAP tunnel $message").forEach { debugLog(it) }
+                            }
+                        },
                     )
+                    iapFolder.flush().forEach { debugLog(it) }
                     if (closed || generation != wirelessGeneration.get()) return@execute
                     when (result.terminal) {
                         Iap2WirelessControlTerminal.TIMED_OUT ->
@@ -3509,6 +3519,8 @@ class CarPlayController(
                     "location=${config.identification.locationInformationEnabled} " +
                     "vehicleStatus=${config.identification.vehicleStatusEnabled}",
             )
+            // Periodic forwarded frames become one count line every 5 s.
+            val wiredIapFolder = RepetitiveLogFolder("wired iap2 rx counts")
             val result = Iap2WiredControlClient(csm, Iap2MfiAuthenticationClient(mfi)).run(
                 identification = config.identification,
                 endpoint = endpoint,
@@ -3518,7 +3530,12 @@ class CarPlayController(
                 vehicleStatusProvider = vehicleStatusProvider,
                 onIncoming = ::onRouteFrame,
                 onProgress = { message ->
-                    debugLog("wired $message")
+                    val id = RepetitiveLogFolder.bareIapRxId(message)
+                    if (id == null) {
+                        debugLog("wired $message")
+                    } else {
+                        wiredIapFolder.offer(id, "wired $message").forEach { debugLog(it) }
+                    }
                     // Issue #187: match the exact send event only. The watchdog's own
                     // timeout message ("... after carplay-start-session") must not re-arm
                     // the chain, re-send the NA, or clear wiredTcpArrived.
@@ -3538,6 +3555,7 @@ class CarPlayController(
                 // arriving; the NTDA3's iPhone stops sending iAP2 frames for minutes at a time.
                 airPlayDataRecent = { AirPlayMediaActivity.recent() },
             )
+            wiredIapFolder.flush().forEach { debugLog(it) }
             if (wiredAborted || closed || phase == Phase.IPHONE) {
                 debugLog("wired control loop finished after abort/detach")
                 return
