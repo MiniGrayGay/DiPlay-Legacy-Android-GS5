@@ -3713,10 +3713,11 @@ class DiPlayActivity : ComponentActivity() {
         appendLine("Full report build failed: ${buildError.javaClass.simpleName}: ${buildError.message}")
         appendLine()
         val names = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES.toList()
+        val sessionStart = DiagnosticLogSection.sessionStartMillis(File(filesDir, "logs"))
         names.forEach { name ->
             val file = File(filesDir, "logs/$name")
             if (file.isFile) {
-                appendLine("--- $name ---")
+                appendLine(DiagnosticLogSection.header(name, file.lastModified(), sessionStart))
                 runCatching {
                     file.useLines { lines -> lines.forEach { line -> DiagnosticRedactor.redact(line)?.let { appendLine(it) } } }
                 }
@@ -3766,10 +3767,11 @@ class DiPlayActivity : ComponentActivity() {
         append(DalvikGcLog.report())
         appendLine()
         val logFiles = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES
+        val sessionStart = DiagnosticLogSection.sessionStartMillis(File(appContext.filesDir, "logs"))
         for (name in logFiles) {
             val file = File(appContext.filesDir, "logs/$name")
             if (file.isFile) {
-                appendLine("--- $name ---")
+                appendLine(DiagnosticLogSection.header(name, file.lastModified(), sessionStart))
                 file.useLines { lines -> lines.forEach { line -> DiagnosticRedactor.redact(line)?.let { appendLine(it) } } }
             }
         }
