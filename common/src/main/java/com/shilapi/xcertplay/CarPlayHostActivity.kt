@@ -1847,7 +1847,7 @@ class CarPlayHostActivity : ComponentActivity() {
         if (com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink === vehicleLogSink) {
             com.shilapi.xcertplay.hud.GuangqiVehicleLog.sink = null
         }
-        sessionLog?.append("Activity destroyed")
+        sessionLog?.append(formattedLogLine("Activity destroyed", System.currentTimeMillis()))
         sessionLog?.close()
         if (crashDiagnosticLog === sessionLog) crashDiagnosticLog = null
         sessionLog = null
@@ -4818,7 +4818,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun formattedLogLine(message: String, nowMillis: Long): String =
-        "${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(nowMillis))}  $message"
+        "${SessionLogFile.timestamp(nowMillis)}  $message"
 
     private fun initializeSessionLog() {
         val logFile = File(File(filesDir, "logs"), "diplay.log")
@@ -4860,7 +4860,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     val trace = error.safeStackTrace(maxCauses = 4, maxFramesPerCause = 40)
                         .lineSequence().take(40).joinToString("\n")
                     crashDiagnosticLog?.append(
-                        "FATAL thread=${thread.name} " +
+                        "${SessionLogFile.timestamp(System.currentTimeMillis())}  FATAL thread=${thread.name} " +
                             "${error.javaClass.name}: ${error.message}\n$trace",
                     )
                 }
