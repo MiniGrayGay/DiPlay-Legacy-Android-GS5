@@ -32,6 +32,9 @@ internal class GuangqiAssistantSource(
 ) {
     val available: Boolean get() = api != null
 
+    /** Reads the car's media mute ([GuangqiMediaMute]); logged when the last stream ends. */
+    internal var mediaMute: (() -> Boolean?)? = null
+
     // Handler thread only.
     private val streams = LinkedHashSet<Any>()
     private var held = false
@@ -56,7 +59,12 @@ internal class GuangqiAssistantSource(
 
     fun ended(stream: Any) {
         if (api == null) return
-        handler.post { if (streams.remove(stream) && streams.isEmpty()) release("$kind ended") }
+        handler.post {
+            if (streams.remove(stream) && streams.isEmpty()) {
+                release("$kind ended")
+                logMediaMute("$kind end")
+            }
+        }
     }
 
     /** The audio sink with these [streams] closed. */
@@ -92,6 +100,12 @@ internal class GuangqiAssistantSource(
             (result.exceptionOrNull()?.let { "failed ${it.javaClass.simpleName}" } ?: "result=${result.getOrNull()}"))
     }
 
+    private fun logMediaMute(moment: String) {
+        val muted = runCatching { mediaMute?.invoke() }.getOrNull() ?: return
+        log("car media mute=${if (muted) "on" else "off"} at $moment " +
+            "(DSP policy ${runCatching { api?.dspPolicy() }.getOrNull() ?: "?"})")
+    }
+
     private fun onChange(action: Int) {
         // Something stronger, such as a call: the car gives the DSP back itself. Kept until the stream ends.
         log("$kind source $SOURCE_CARLIFE_VR change action=0x${Integer.toHexString(action)}")
@@ -121,7 +135,10 @@ internal class GuangqiAssistantSource(
                 val api = GuangqiNavigationSource.reflectedApi(app)
                 val looper = if (api != null) HandlerThread("diplay-gq-siri-source").apply { start() }.looper
                     else Looper.getMainLooper()
-                GuangqiAssistantSource(api, Handler(looper), prefs(app)).also { shared = it }
+                GuangqiAssistantSource(api, Handler(looper), prefs(app)).also {
+                    if (api != null) it.mediaMute = { GuangqiMediaMute.state(app) }
+                    shared = it
+                }
             }
         }
 
