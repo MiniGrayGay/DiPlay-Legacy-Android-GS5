@@ -89,6 +89,9 @@ internal class GuangqiNavigationSource(
 
     val available: Boolean get() = api != null
 
+    /** Reads the car's media mute ([GuangqiMediaMute]); logged when a held source is given back. */
+    internal var mediaMute: (() -> Boolean?)? = null
+
     @Volatile private var lastPcmNanos = 0L
     /** Set by the audio threads; a request or a release check is pending or running. */
     @Volatile private var wanted = false
@@ -252,6 +255,10 @@ internal class GuangqiNavigationSource(
             prefs?.edit()?.putBoolean(KEY_HELD, false)?.apply()
             log("guidance source $SOURCE_CARPLAY_NAVI released ($reason) " +
                 (result.exceptionOrNull()?.let { "failed ${it.javaClass.simpleName}" } ?: "result=${result.getOrNull()}"))
+            runCatching { mediaMute?.invoke() }.getOrNull()?.let { muted ->
+                log("car media mute=${if (muted) "on" else "off"} at guidance end " +
+                    "(DSP policy ${runCatching { api?.dspPolicy() }.getOrNull() ?: "?"})")
+            }
         }
         wanted = false
     }
@@ -355,7 +362,10 @@ internal class GuangqiNavigationSource(
                 // No thread on head units without the source manager; nothing is ever posted there.
                 val looper = if (api != null) HandlerThread("diplay-gq-navi-source").apply { start() }.looper
                     else Looper.getMainLooper()
-                GuangqiNavigationSource(api, Handler(looper), prefs(app)).also { shared = it }
+                GuangqiNavigationSource(api, Handler(looper), prefs(app)).also {
+                    if (api != null) it.mediaMute = { GuangqiMediaMute.state(app) }
+                    shared = it
+                }
             }
         }
 
