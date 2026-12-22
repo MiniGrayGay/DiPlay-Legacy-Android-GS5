@@ -2,4 +2,5 @@
 <resources>
     <string name="car_volume_media">Media volume</string>
     <string name="car_volume_navigation">Navigation volume</string>
+    <string name="car_media_mute_hint">The car\'s media mute is on, so CarPlay cannot be heard. Press a volume key to turn it off.</string>
 </resources>
