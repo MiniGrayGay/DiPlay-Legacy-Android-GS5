@@ -1,13 +1,18 @@
 package com.shilapi.xcertplay.media
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
+import com.shilapi.xcertplay.shared.R
 import java.lang.reflect.Proxy
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /**
- * Guangqi head unit: the car's own media mute, logged only. DiPlay never sets or clears it.
+ * Guangqi head unit: the car's own media mute, logged and shown. DiPlay never sets or clears it.
  *
  * The flag is `DspService.isMediaMute` in system_server. It is kept in the vendor backup
  * (`LAST_MEDIA_MUTE`), so it survives a reboot and every reconnect, and while it is on every DSP
@@ -20,7 +25,8 @@ import java.util.concurrent.TimeUnit
  *
  * So this logs the state at session start and at the end of each DiPlay call, Siri or guidance hold,
  * and every change while DiPlay runs. When it turns on, it copies the system log lines that name who
- * did it, before the car's log buffer drops them.
+ * did it, before the car's log buffer drops them. Whenever it is found on, a short message on the
+ * screen says that a volume key turns it off: the driver decides, DiPlay does not unmute.
  */
 internal object GuangqiMediaMute {
     private const val TAG = "DiPlay-GQ-MediaMute"
@@ -28,6 +34,8 @@ internal object GuangqiMediaMute {
     private const val LISTENER_CLASS = "android.os.DspManager\$OnMeidaMuteStateChangedListener"
     private const val EVIDENCE_SECONDS = 10L
     private const val EVIDENCE_LINES = 40
+    /** At most one on-screen message in this long, so a session start right after a call shows one. */
+    private const val HINT_INTERVAL_MILLIS = 15_000L
     private val EVIDENCE = Regex(
         "KeyCode: 164|doSetMute|press mute|setMediaMute|setUnmute|set media mute|set mute long press|" +
             "muteVolume|媒体静音|解除媒体静音|setVolumeControl|DealVolumeCommand|init mediaMute",
@@ -37,6 +45,8 @@ internal object GuangqiMediaMute {
     // Kept so the manager and its callback binder live as long as the process.
     @Volatile private var watched: Any? = null
     @Volatile private var last: Boolean? = null
+    @Volatile private var lastHintMillis = 0L
+    private val main = Handler(Looper.getMainLooper())
 
     /** The car's media mute, or null where this image has no DSP service. */
     fun state(context: Context): Boolean? = runCatching {
@@ -52,6 +62,19 @@ internal object GuangqiMediaMute {
             if (muted) "; CarPlay is not heard until a volume or mute key turns it off" else ""
         Log.i(TAG, line)
         runCatching { log(line) }
+        if (muted) hint(context)
+    }
+
+    /** Tells the driver the car's media mute is on and that a volume key turns it off. */
+    fun hint(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (lastHintMillis != 0L && now - lastHintMillis < HINT_INTERVAL_MILLIS) return
+        lastHintMillis = now
+        val app = context.applicationContext
+        main.post {
+            runCatching { Toast.makeText(app, R.string.car_media_mute_hint, Toast.LENGTH_LONG).show() }
+                .onFailure { Log.w(TAG, "media mute hint failed", it) }
+        }
     }
 
     /** Logs each change of the car's media mute. Registers once per process; [log] replaces the last. */
@@ -87,7 +110,10 @@ internal object GuangqiMediaMute {
             "${if (muted) "on" else "off"} (DSP policy ${policy(app)})"
         Log.i(TAG, line)
         runCatching { sink(line) }
-        if (muted) evidence()
+        if (muted) {
+            evidence()
+            hint(app)
+        }
     }
 
     /** The system log lines that show who turned the mute on: a key, the voice assistant, or neither. */

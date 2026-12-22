@@ -136,7 +136,7 @@ internal class GuangqiAssistantSource(
                 val looper = if (api != null) HandlerThread("diplay-gq-siri-source").apply { start() }.looper
                     else Looper.getMainLooper()
                 GuangqiAssistantSource(api, Handler(looper), prefs(app)).also {
-                    if (api != null) it.mediaMute = { GuangqiMediaMute.state(app) }
+                    if (api != null) it.mediaMute = { GuangqiMediaMute.state(app)?.also { muted -> if (muted) GuangqiMediaMute.hint(app) } }
                     shared = it
                 }
             }
