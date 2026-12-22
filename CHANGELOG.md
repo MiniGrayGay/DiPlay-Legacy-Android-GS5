@@ -1,3 +1,7 @@
+# DiPlay 0.5.5.1 — 2026-12-22
+
+- Guangqi GS5 media mute is logged (read only). In the 2026-12-22 car test the car's own media mute (`DspService.isMediaMute`, stored as `LAST_MEDIA_MUTE`) was on, so every source switch set the media channel to 0 and CarPlay stayed silent, while the system log had already lost the moment it was switched on. The mute state and DSP policy are logged at session start, after a call or Siri, and when guidance returns a borrowed source; each change while DiPlay runs is logged, and when it turns on the related system log lines (key 164, `doSetMute`, `setMediaMute`, the voice assistant's `muteVolume`) are copied into `diplay.log`. DiPlay neither sets nor clears the mute. Not compiled.
+
 # DiPlay 0.5.5 — 2026-12-22
 
 Release of the 0.5.4.5 build tested in the car on 2026-12-22, with only the version changed. It collects 0.5.4.1 to 0.5.4.5:
