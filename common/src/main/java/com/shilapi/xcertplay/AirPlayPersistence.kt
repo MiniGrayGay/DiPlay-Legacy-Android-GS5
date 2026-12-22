@@ -67,10 +67,20 @@ object AirPlayPersistence {
     fun sanitizeAudioSampleRate(rate: Int): Int =
         if (rate == AUDIO_SAMPLE_RATE_44100) AUDIO_SAMPLE_RATE_44100 else AUDIO_SAMPLE_RATE_48000
 
-    fun loadAudioSampleRate(context: Context): Int = sanitizeAudioSampleRate(
+    fun loadAudioSampleRate(context: Context): Int = loadAudioSampleRate(context, GuangqiHiddenSettings.active)
+
+    /**
+     * Guangqi GS5: 44.1 kHz until the driver picks a rate. Its primary output
+     * (`/etc/audio_policy.conf`) runs at 44.1 kHz, 16-bit stereo into the TEF6638, so a 48 kHz
+     * stream is resampled by AudioFlinger. A rate the driver stored earlier is kept.
+     */
+    internal fun loadAudioSampleRate(context: Context, guangqi: Boolean): Int = sanitizeAudioSampleRate(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_48000),
+            .getInt(KEY_AUDIO_SAMPLE_RATE, defaultAudioSampleRate(guangqi)),
     )
+
+    internal fun defaultAudioSampleRate(guangqi: Boolean): Int =
+        if (guangqi) AUDIO_SAMPLE_RATE_44100 else AUDIO_SAMPLE_RATE_48000
 
     fun saveAudioSampleRate(context: Context, rate: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -967,17 +977,18 @@ object AirPlayPersistence {
 
     /**
      * Whether a call switches the head unit to MODE_IN_COMMUNICATION; applies at the next connection.
-     * Off by default on the Guangqi head unit: its call audio runs through an external DSP, and a mode
-     * change there is one more route switch for a slow i.MX6 with no gain. Elsewhere the default keeps
-     * the earlier behavior, where the microphone compatibility setting also skipped the mode.
+     * Always on for the Guangqi head unit, as in 0.4.6, where the stored value is not read and its row
+     * is hidden: there the standing microphone decides, a call with it open stays in MODE_NORMAL
+     * (CallAudioMode). Elsewhere the default keeps the earlier behavior, where the microphone
+     * compatibility setting also skipped the mode.
      */
     fun loadCallCommunicationMode(context: Context): Boolean =
         loadCallCommunicationMode(context, com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.supported())
 
     internal fun loadCallCommunicationMode(context: Context, guangqi: Boolean): Boolean {
+        if (guangqi) return true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.contains(KEY_CALL_COMMUNICATION_MODE)) return prefs.getBoolean(KEY_CALL_COMMUNICATION_MODE, true)
-        if (guangqi) return false
         return !loadCallMicCompatibility(context)
     }
 
@@ -994,8 +1005,8 @@ object AirPlayPersistence {
         fun origin(key: String) = if (prefs.contains(key)) "user" else "default"
         return "micCompatibility=${loadCallMicCompatibility(context)}(${origin(KEY_CALL_MIC_COMPATIBILITY)})" +
             ",micAutoFallback=${loadCallMicAutoFallback(context)}" +
-            ",communicationMode=${loadCallCommunicationMode(context, guangqi)}(${origin(KEY_CALL_COMMUNICATION_MODE)}" +
-            (if (guangqi && !prefs.contains(KEY_CALL_COMMUNICATION_MODE)) ":guangqi)" else ")")
+            ",communicationMode=${loadCallCommunicationMode(context, guangqi)}" +
+            (if (guangqi) "(guangqi:standing)" else "(${origin(KEY_CALL_COMMUNICATION_MODE)})")
     }
 
     fun saveFps(context: Context, fps: Int) {

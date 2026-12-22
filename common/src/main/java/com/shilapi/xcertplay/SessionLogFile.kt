@@ -2,6 +2,9 @@ package com.shilapi.xcertplay
 
 import java.io.Closeable
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Bounded, private diagnostics. Each write is redacted before touching storage. */
 internal class SessionLogFile(val file: File) : Closeable {
@@ -46,5 +49,9 @@ internal class SessionLogFile(val file: File) : Closeable {
         const val MAX_BYTES = 512 * 1024L
         private val ARCHIVE_NAMES = listOf("previous.log") + (2..7).map { "previous-$it.log" }
         val REPORT_NAMES = ARCHIVE_NAMES.reversed() + "diplay.log"
+
+        /** Line prefix with the date, so lines from the archived logs of other days can be told apart. */
+        fun timestamp(nowMillis: Long): String =
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(nowMillis))
     }
 }

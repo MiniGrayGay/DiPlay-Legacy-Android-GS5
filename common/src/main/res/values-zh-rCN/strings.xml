@@ -465,7 +465,7 @@
     <string name="settings_call_mic_compatibility">通话麦克风兼容模式（实验性）</string>
     <string name="settings_call_mic_compatibility_description">通话时使用标准车机麦克风输入（MIC）录音。解决全志等车机在微信或电话通话时对方听不到声音的问题。下次连接 CarPlay 时生效。</string>
     <string name="settings_call_communication_mode">通话时切换到通信音频模式</string>
-    <string name="settings_call_communication_mode_description">每次通话把车机切到系统通信音频模式，可能同时打开外放。广汽车机默认关闭，它的通话声音由车上自己的处理器处理。下次连接 CarPlay 时生效。</string>
+    <string name="settings_call_communication_mode_description">每次通话把车机切到系统通信音频模式，可能同时打开外放。下次连接 CarPlay 时生效。</string>
     <string name="smooth_video">流畅视频（实验性）</string>
     <string name="smooth_video_description">按 iPhone 为每一帧标记的时间加上一段短延迟显示 CarPlay 主画面，而不是解码后立即显示。延迟会自动调整，让大多数帧能及时解码；仍未按时准备好的帧会立即显示。滚动可能更均匀，但触控响应会变慢。画面调整不适用。会重新连接 CarPlay。</string>
     <string name="car_button_in_carplay">CarPlay 中的车辆按钮</string>
@@ -579,8 +579,8 @@
     <string name="settings_guidance_music_level_description">仅广汽车机。播报时音乐比播报前低多少，按播报前的音量算，媒体音量开多大压低的感觉都一样。车机自己是把音乐压到一个固定音量，加上 iPhone 自己的压低，平常音量下几乎听不见。从下一次播报起生效。</string>
     <string name="settings_volume_takeover">音量键由 DiPlay 接管（实验性）</string>
     <string name="settings_volume_takeover_description">仅广汽车机。DiPlay 运行时，方向盘、面板和旋钮的音量键由 DiPlay 调节车机的媒体音量，导航播报时调节导航音量，并显示 DiPlay 自己的音量条，不再弹出原车音量条。倒车、原车通话和原车语音时仍由车机处理。打开后立即生效。更新 DiPlay 后需重启车机才会用上新版本。</string>
-    <string name="settings_standing_microphone">CarPlay 期间常开麦克风</string>
-    <string name="settings_standing_microphone_description">仅广汽车机。CarPlay 连着时一直占用麦克风，通话和 Siri 不用等麦克风打开，原车语音也不会中途抢走（例如倒车后）。断开 CarPlay 前，原车语音助手不能用。麦克风 1.5 秒还拿不到时，会结束正在录音的程序。默认开，立即生效。</string>
+    <string name="settings_standing_microphone">麦克风常驻（实验性）</string>
+    <string name="settings_standing_microphone_description">仅广汽车机。打开：CarPlay 连着时一直占用麦克风，Siri 不用等麦克风打开，原车语音也不会中途抢走（例如倒车后）；通话不切换通信音频模式，通话声音改走媒体音量；导航播报由 DiPlay 自己混进音乐里，响度按原车导航音量换算，音乐按「导航播报时音乐压低」降低，不再切到车机导航声道；放收音机或蓝牙音乐时，播报期间暂停它们。断开 CarPlay 前，原车语音助手不能用。麦克风 1.5 秒还拿不到时，会结束正在录音的程序。关闭：和 0.4.6 一样，每通电话切到通信音频模式，挂断切回，接通时约 1 秒听不到也录不到；导航用车机导航声道。默认关。麦克风和通话立即生效，导航混音下次连接 CarPlay 时生效。</string>
     <string name="settings_guidance_music_value_default">-%1$d dB · 默认</string>
     <string name="settings_guidance_music_value">-%1$d dB</string>
     <string name="settings_guidance_music_value_none">不压低</string>
@@ -597,6 +597,8 @@
     <string name="settings_audio_sample_rate">音频采样率</string>
     <string name="settings_audio_sample_rate_48000">48 kHz（默认）</string>
     <string name="settings_audio_sample_rate_44100">44.1 kHz</string>
+    <string name="settings_audio_sample_rate_48000_plain">48 kHz</string>
+    <string name="settings_audio_sample_rate_44100_default">44.1 kHz（默认）</string>
     <string name="settings_audio_sample_rate_description">向 iPhone 协商的 CarPlay 媒体音频采样率。若老车机在 48 kHz 下存在重采样破音或时钟漂移，可切换为 44.1 kHz。更改将在下次连接时生效。</string>
     <string name="settings_safe_area_insets">安全区边距微调</string>
     <string name="settings_safe_area_insets_default">默认（0 px）</string>

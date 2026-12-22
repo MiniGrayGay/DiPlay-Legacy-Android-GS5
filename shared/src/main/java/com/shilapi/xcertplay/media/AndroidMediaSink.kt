@@ -55,19 +55,32 @@ internal class AudioFocusCoordinator(
     private val mediaFocusExclusive: Boolean = false,
     /** Issue #364: duck media on announcement frame activity (experimental). */
     private val announcementDuckEnabled: Boolean = false,
+    /** Guangqi: DiPlay mixes guidance itself ([GuangqiGuidanceMix]) instead of source 27. */
+    guangqiSelfMix: Boolean = false,
 ) {
     private data class Entry(val channel: AudioChannel, val attributes: Any?, var appliedVolume: Float = FULL_VOLUME)
 
     private val manager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    /** Guangqi: holds the car's navigation source while guidance plays; inert elsewhere. */
-    private val guidanceSource = context?.let { runCatching { GuangqiNavigationSource.get(it) }.getOrNull() }
-        ?.takeIf { it.available }
+    /** Guangqi self-mix: guidance gain and music duck in DiPlay; null otherwise. */
+    private val guidanceMix = if (!guangqiSelfMix) null
+        else context?.let { runCatching { GuangqiGuidanceMix.get(it) }.getOrNull() }?.takeIf { it.available }
+    /** Guangqi: holds the car's navigation source while guidance plays; inert elsewhere and while self-mixing. */
+    private val guidanceSource = if (guidanceMix != null) null
+        else context?.let { runCatching { GuangqiNavigationSource.get(it) }.getOrNull() }?.takeIf { it.available }
     /** Guangqi: holds the car's voice source while Siri or a call would not be heard; inert elsewhere. */
     private val assistantSource = context?.let { runCatching { GuangqiAssistantSource.get(it) }.getOrNull() }
         ?.takeIf { it.available }
     private val assistantTracks = LinkedHashSet<AudioTrack>()
     /** Music lowered by [GuangqiNavigationSource] while the car switches to navigation. */
     private var switchDucking = false
+    /** DiPlay's music during a self-mixed prompt ([GuangqiGuidanceMix]), 1 outside one. */
+    private var guidanceDuckVolume = FULL_VOLUME
+    private val mixMusic = object : GuangqiGuidanceMix.Music {
+        override fun setGuidanceDuck(volume: Float) = setGuidanceDuckVolume(volume)
+
+        override fun navigationLatencyMillis(): Long = outputLatencyMillis(AudioChannel.NAVIGATION,
+            GuangqiNavigationSource.DEFAULT_GUIDANCE_LATENCY_MILLIS)
+    }
     /** Wall clock of the last music PCM write; tells the switch whether music would be heard. */
     @Volatile private var lastMediaPcmNanos = 0L
     private val switchGuard = object : GuangqiNavigationSource.SwitchGuard {
@@ -173,8 +186,8 @@ internal class AudioFocusCoordinator(
         if ((channel == AudioChannel.ASSISTANT || channel == AudioChannel.PHONE) && assistantSource != null && assistantTracks.add(track)) {
             assistantSource.started(track, if (channel == AudioChannel.PHONE) "call" else "Siri", report)
         }
-        // The Guangqi navigation switch lowers music through the same per-track bookkeeping.
-        if (!enabled && !announcementDuckEnabled && guidanceSource == null) return
+        // The Guangqi navigation switch and self-mix lower music through the same per-track bookkeeping.
+        if (!enabled && !announcementDuckEnabled && guidanceSource == null && guidanceMix == null) return
         active[track] = Entry(channel, attributes)
         // Issue #214: navigation alone gets no sound on some head units because the audio
         // output stays muted without focus. Let a lone navigation track take focus to open
@@ -202,12 +215,27 @@ internal class AudioFocusCoordinator(
 
     /** Called before every guidance PCM write, whatever the focus settings; [peak] is its loudest sample. */
     fun onNavigationPcm(peak: Int) {
-        if (!closed) guidanceSource?.onNavigationPcm(report, switchGuard, audible = peak >= AUDIBLE_PEAK)
+        if (closed) return
+        val audible = peak >= AUDIBLE_PEAK
+        if (guidanceMix != null) guidanceMix.onNavigationPcm(report, mixMusic, audible)
+        else guidanceSource?.onNavigationPcm(report, switchGuard, audible)
     }
 
-    /** Guangqi: holds a guidance write until the car has switched to its guidance mode. */
+    /** Guangqi: holds a guidance write until the car has switched to its guidance mode (self-mix: its gain is set). */
     fun awaitGuidance() {
-        if (!closed) guidanceSource?.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+        if (closed) return
+        if (guidanceMix != null) guidanceMix.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+        else guidanceSource?.awaitGate(GuangqiNavigationSource.GATE_TIMEOUT_MILLIS)
+    }
+
+    /** Guangqi self-mix: the gain for guidance PCM now, 0 for muted; null when DiPlay does not mix. */
+    fun guidanceGain(): Float? = if (closed) null else guidanceMix?.gain
+
+    @Synchronized
+    private fun setGuidanceDuckVolume(volume: Float) {
+        if (closed || guidanceDuckVolume == volume) return
+        guidanceDuckVolume = volume
+        setMediaVolume(effectiveMediaVolume())
     }
 
     /** Called on every music PCM write. */
@@ -227,6 +255,7 @@ internal class AudioFocusCoordinator(
         var volume = focusVolume
         if (announcementDucking) volume = minOf(volume, DUCKED_VOLUME)
         if (switchDucking) volume = minOf(volume, SWITCH_DUCKED_VOLUME)
+        if (guidanceDuckVolume < FULL_VOLUME) volume = minOf(volume, guidanceDuckVolume)
         return volume
     }
 
@@ -245,6 +274,8 @@ internal class AudioFocusCoordinator(
         if (closed) return
         closed = true
         guidanceSource?.releaseNow()
+        guidanceMix?.releaseNow()
+        guidanceDuckVolume = FULL_VOLUME
         assistantSource?.endedAll(assistantTracks.toList())
         assistantTracks.clear()
         active.clear()
@@ -538,7 +569,19 @@ class AndroidMediaSink(
      * decoded. Only a SurfaceView honours the timestamps, so the host sets it with one.
      */
     private val videoPacingDelayMillis: Int = 0,
+    /**
+     * Guangqi, with the standing microphone on at the start of the connection: DiPlay mixes guidance
+     * into the music stream itself instead of asking the car for its navigation source
+     * ([GuangqiGuidanceMix], `docs/SELF_MIX_PLAN.md` stage 2). Calls follow the standing microphone
+     * itself ([callDownlinkViaMusic]). Off: unchanged.
+     */
+    private val guangqiSelfMix: Boolean = false,
 ) : MediaSink {
+    /** Self-mix plays guidance on the music stream, where its gain is DiPlay's own. */
+    private val rendererNavigationStreamType =
+        if (guangqiSelfMix) AudioManager.STREAM_MUSIC else navigationStreamType
+    /** No navigation channel override while self-mixing, so a saved channel cannot move guidance off music. */
+    private val rendererNavigationChannel = if (guangqiSelfMix) 0 else navigationChannel
     // Each downlink publishes its own reference; a mic must match that stream and sample rate.
     private val callEchoReferences = ConcurrentHashMap<AudioStreamId, EchoReference>()
     private val appContext = context?.applicationContext
@@ -555,6 +598,7 @@ class AndroidMediaSink(
         onAudioDiagnostic,
         mediaFocusExclusive = mediaFocusExclusive,
         announcementDuckEnabled = announcementDuck,
+        guangqiSelfMix = guangqiSelfMix,
     )
 
     /** The media-key session may own Android's current focus request for this same sink. */
@@ -929,6 +973,8 @@ class AndroidMediaSink(
     override fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {
         // This callback runs on the downlink thread; microphone failures must not stop playback.
         try {
+            // Read once: the same answer decides the call's audio mode and where it records from.
+            val standing = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current()
             if (config.audioType == "telephony") {
                 // Issue #290: the call volume boost does not need the communication
                 // mode, so it runs even when mic compatibility skips the mode.
@@ -936,11 +982,15 @@ class AndroidMediaSink(
                 // The audio mode is its own setting, decided here once per call and not
                 // changed while the call runs. The microphone's source does not decide it:
                 // a silent VOICE_COMMUNICATION capture used to turn the mode off for good.
-                val mode = CallAudioMode.decide(callCommunicationMode, telephonyDownlinkViaMusic)
+                // An open standing microphone (Guangqi) keeps the call out of the mode.
+                val viaMusic = callDownlinkViaMusic()
+                val mode = CallAudioMode.decide(callCommunicationMode, viaMusic, standing != null)
                 runCatching {
                     onAudioDiagnostic(
                         "Audio: call routing communicationMode=${mode.enter} reason=${mode.reason} " +
-                            "micCompatibility=$callMicCompatibility downlinkViaMusic=$telephonyDownlinkViaMusic " +
+                            "micCompatibility=$callMicCompatibility downlinkViaMusic=$viaMusic " +
+                            "selfMix=$guangqiSelfMix " +
+                            "standing=${if (standing != null) "on" else "off"} " +
                             "stream=$id" + (if (callRoutingSettings.isEmpty()) "" else " settings=$callRoutingSettings"),
                     )
                 }
@@ -966,7 +1016,7 @@ class AndroidMediaSink(
                     echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE && !callMicCompatibility) callEchoReferences[id] else null,
                     callMicCompatibility = callMicCompatibility,
                     context = appContext,
-                    standing = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current(),
+                    standing = standing,
                 )
             }
             if (!uplink.start()) {
@@ -1215,12 +1265,12 @@ class AndroidMediaSink(
         return AudioRenderer(
             format,
             advancedAudioChannelMapping,
-            telephonyDownlinkViaMusic,
+            callDownlinkViaMusic(),
             audioFocusEnabled,
             mediaChannel,
-            navigationChannel,
+            rendererNavigationChannel,
             audioFocusCoordinator,
-            navigationStreamType,
+            rendererNavigationStreamType,
             mediaBufferMillis,
             onAudioDiagnostic,
             echoReference,
@@ -1234,6 +1284,16 @@ class AndroidMediaSink(
     }
 
     init { registerActiveSink(this) }
+
+    /**
+     * The call downlink on the music stream: the experiment, or (Guangqi) the standing microphone
+     * open right now. With the microphone open a call stays in MODE_NORMAL, where the voice-call
+     * stream reached nothing in the car (0.5.4). Self-mix alone does not decide it: the switch
+     * changes calls at once, so a microphone turned off (or never opened) mid-connection sends the
+     * next call back to the communication mode.
+     */
+    private fun callDownlinkViaMusic(): Boolean = telephonyDownlinkViaMusic ||
+        com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.current() != null
 
     internal fun volumePercentFor(format: AudioFormat): Int = resolveVolumePercent(
         format = format,
@@ -2305,6 +2365,8 @@ private class AudioRenderer(
     fun updateVolumePercent(percent: Int) = gainRamper.setUserVolumePercent(percent)
 
     private val pcmChannels = if (format.channels >= 2) 2 else 1
+    /** Guangqi self-mix: guidance gain and limiter; made on the first guidance write that needs it. */
+    private var guidanceGain: GuidanceGain? = null
     // RTP timestamps can tick slower than the decode rate (Opus calls at 16/24 kHz).
     private val rtpClockRate = RtpClock.rate(format.rtpClockRate, format.sampleRate)
     private val voiceFilter = if (voiceFilter && format.sampleRate > 0) VoiceFilter(format.sampleRate, pcmChannels) else null
@@ -2343,6 +2405,8 @@ private class AudioRenderer(
     private var firstPcmWriteReported = false
     private val packetsReceived = AtomicInteger()
     private val packetsDropped = AtomicInteger()
+    /** Sequence numbers that never arrived; with no concealment each one is a skipped frame. */
+    private val sequenceGaps = RtpSequenceGaps()
     private val lastArrivalNs = AtomicLong()
     private val maxArrivalGapMs = AtomicLong()
     private val frameBytes = if (format.channels >= 2) 4 else 2
@@ -2391,6 +2455,7 @@ private class AudioRenderer(
     fun submit(rtp: ByteArray, sample: Int) {
         if (started) {
             packetsReceived.incrementAndGet()
+            sequenceGaps.onPacket(rtp)
             val now = System.nanoTime()
             val previous = lastArrivalNs.getAndSet(now)
             if (previous != 0L) {
@@ -3274,6 +3339,11 @@ private class AudioRenderer(
             // words are not played in the media mode, much quieter (GuangqiNavigationSource).
             audioFocusCoordinator.onNavigationPcm(pcm16Peak(data, offset, length))
             audioFocusCoordinator.awaitGuidance()
+            // Self-mix: guidance at the car's navigation loudness, raised or lowered in PCM (GuangqiGuidanceMix).
+            audioFocusCoordinator.guidanceGain()?.let { gain ->
+                val mixer = guidanceGain ?: GuidanceGain(format.sampleRate, pcmChannels).also { guidanceGain = it }
+                mixer.apply(data, offset, length, gain)
+            }
         }
         var written = 0
         while (written < length && running) {
@@ -3409,7 +3479,8 @@ private class AudioRenderer(
             "sampleRate=${currentTrack?.sampleRate ?: format.sampleRate} " +
             "trackBufferFrames=${if (realSdkInt() >= 23) currentTrack?.bufferSizeInFrames ?: -1 else -1} " +
             "rx=${packetsReceived.getAndSet(0)} " +
-            "dropped=${packetsDropped.getAndSet(0)} underruns=+${underruns - statsLastUnderruns} queue=${queue.size} " +
+            "dropped=${packetsDropped.getAndSet(0)} seqSkipped=${sequenceGaps.takeSkipped()} " +
+            "seqLate=${sequenceGaps.takeLate()} underruns=+${underruns - statsLastUnderruns} queue=${queue.size} " +
             "playing=$playbackStarted maxGapMs=${maxArrivalGapMs.getAndSet(0)} " +
             "sinceRxMs=${if (lastRx == 0L) -1 else (now - lastRx) / 1_000_000L} maxWriteMs=$maxWriteMs " +
             "writtenFrames=$writtenFramesThisWindow pcmPeak=$pcmPeakThisWindow totalWrittenFrames=$totalWrittenFrames " +

@@ -503,7 +503,7 @@
     <string name="settings_call_mic_compatibility">Call microphone compatibility (experimental)</string>
     <string name="settings_call_mic_compatibility_description">Records calls from the standard car microphone input (MIC). Fixes silent microphone on Allwinner and other head units during WeChat or phone calls. Applies at the next CarPlay connection.</string>
     <string name="settings_call_communication_mode">Switch to communication audio mode during calls</string>
-    <string name="settings_call_communication_mode_description">Puts the head unit in its communication audio mode for each call and may turn the loudspeaker on. Off by default on the Guangqi head unit, whose call audio runs through its own processor. Applies at the next CarPlay connection.</string>
+    <string name="settings_call_communication_mode_description">Puts the head unit in its communication audio mode for each call and may turn the loudspeaker on. Applies at the next CarPlay connection.</string>
     <string name="smooth_video">Smooth video (experimental)</string>
     <string name="smooth_video_description">Shows each main-screen CarPlay frame at the time the iPhone stamped on it plus a short delay, instead of as soon as it is decoded. The delay adjusts itself so that most frames are decoded in time; frames still not ready by their time are shown at once. Scrolling can look more even, but touches respond later. Picture adjustments do not apply. Reconnects CarPlay.</string>
     <string name="car_button_in_carplay">Car button in CarPlay</string>
@@ -614,8 +614,8 @@
     <string name="settings_guidance_music_level_description">Guangqi units only. How far music drops while a prompt plays, measured from its level before the prompt, so it feels the same at any media volume. The car on its own drops music to one fixed level, which with the iPhone\'s own duck is almost silent at ordinary volumes. Applies from the next prompt.</string>
     <string name="settings_volume_takeover">DiPlay takes the volume keys (experimental)</string>
     <string name="settings_volume_takeover_description">Guangqi units only. While DiPlay runs, the wheel, panel and knob volume keys set the car\'s media volume, or the navigation volume during a prompt, through DiPlay, which shows its own volume bar instead of the car\'s. Reversing, the car\'s own calls and the stock voice assistant keep the car\'s handling. Takes effect at once. After updating DiPlay, restart the car to use the new version.</string>
-    <string name="settings_standing_microphone">Keep the microphone open</string>
-    <string name="settings_standing_microphone_description">Guangqi units only. While CarPlay is connected DiPlay keeps the microphone open, so calls and Siri do not wait for it and the stock voice assistant cannot take it back, for example after reversing. The stock voice assistant does not work until CarPlay disconnects. If another app will not let go of the microphone for 1.5 seconds, it is ended. On by default; takes effect at once.</string>
+    <string name="settings_standing_microphone">Keep the microphone open (experimental)</string>
+    <string name="settings_standing_microphone_description">Guangqi units only. On: while CarPlay is connected DiPlay keeps the microphone open, so Siri does not wait for the microphone and the stock voice assistant cannot take it back, for example after reversing; calls stay out of the communication audio mode and play at the media volume; DiPlay mixes guidance into the music itself, as loud as the car\'s navigation volume would make it, with music lowered as set in Lower music during navigation prompts, instead of switching to the car\'s navigation channel; over the radio or Bluetooth music, those pause while guidance plays. The stock voice assistant does not work until CarPlay disconnects. If another app will not let go of the microphone for 1.5 seconds, it is ended. Off: as in 0.4.6, each call switches to the communication audio mode and back when it ends, with about a second of no sound either way as it starts, and guidance uses the car\'s navigation channel. Off by default. The microphone and calls change at once; guidance mixing from the next CarPlay connection.</string>
     <string name="settings_guidance_music_value_default">-%1$d dB · default</string>
     <string name="settings_guidance_music_value">-%1$d dB</string>
     <string name="settings_guidance_music_value_none">Not lowered</string>
@@ -632,6 +632,8 @@
     <string name="settings_audio_sample_rate">Audio sample rate</string>
     <string name="settings_audio_sample_rate_48000">48 kHz (default)</string>
     <string name="settings_audio_sample_rate_44100">44.1 kHz</string>
+    <string name="settings_audio_sample_rate_48000_plain">48 kHz</string>
+    <string name="settings_audio_sample_rate_44100_default">44.1 kHz (default)</string>
     <string name="settings_audio_sample_rate_description">Sample rate requested for CarPlay music audio. Switch to 44.1 kHz if your head unit DAC crackles or drifts at 48 kHz. Applies at the next connection.</string>
     <string name="settings_safe_area_insets">Safe area margins</string>
     <string name="settings_safe_area_insets_default">Default (0 px)</string>

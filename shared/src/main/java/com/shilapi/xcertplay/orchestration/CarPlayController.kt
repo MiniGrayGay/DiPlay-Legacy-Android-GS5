@@ -64,6 +64,7 @@ import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotManager
 import com.shilapi.xcertplay.network.WirelessInterfaceDiagnostics
+import com.shilapi.xcertplay.network.WirelessLinkStats
 import com.shilapi.xcertplay.network.WirelessReceiveDiagnostics
 import com.shilapi.xcertplay.network.WirelessStartupPolicy
 import com.shilapi.xcertplay.network.WirelessStartupException
@@ -312,6 +313,8 @@ class CarPlayController(
         Thread(task, "diplay-first-tcp-timeout").apply { isDaemon = true }
     }.apply { if (realSdkInt() >= 21) removeOnCancelPolicy = true }
     @Volatile private var wirelessDiagnostics: WirelessStartupDiagnostics? = null
+    /** 5 s link/CPU lines while a wireless session is active; wired sessions never create it. */
+    @Volatile private var wirelessLinkStats: WirelessLinkStats? = null
     @Volatile private var bluetoothSocket: BluetoothSocket? = null
     @Volatile private var bluetoothStream: BlockingDuplexByteStream? = null
     @Volatile private var wirelessTunnelChannel: Iap2Session? = null
@@ -384,6 +387,8 @@ class CarPlayController(
                 GuangqiVolumeTakeover.sessionStarted(::debugLog)
                 GuangqiStockMaps.sessionStarted(appContext, ::debugLog)
                 GuangqiStandingMicrophone.sessionStarted(appContext, this@CarPlayController, ::debugLog)
+                runCatching { com.shilapi.xcertplay.media.GuangqiDspWatch.get(appContext) }.getOrNull()
+                    ?.sessionStarted { line -> debugLog(line) }
                 com.shilapi.xcertplay.glance.CarPlayGlance.setConnected(true)
                 // The gear may have changed since /info.
                 if (videoListener != null) {
@@ -465,6 +470,7 @@ class CarPlayController(
             GuangqiCarlifeKeys.sessionEnded(appContext, this@CarPlayController)
             GuangqiVolumeTakeover.sessionEnded()
             GuangqiStandingMicrophone.sessionEnded(this@CarPlayController)
+            runCatching { com.shilapi.xcertplay.media.GuangqiDspWatch.get(appContext) }.getOrNull()?.sessionEnded()
             uiListener?.onSessionEnded(session)
         }
 
@@ -504,10 +510,6 @@ class CarPlayController(
         }
 
         override fun onCommand(session: AirPlaySession, type: String, params: Map<String, Any?>) {
-            val deviceId = params["deviceID"] as? String ?: params["deviceIdentifier"] as? String
-            debugLog(
-                "AirPlay command type=$type params=${params.keys.sorted().joinToString(",")} deviceId=${if (deviceId != null) "[address]" else "none"}",
-            )
             if (
                 config.transport == CarPlayTransport.WIRELESS &&
                 !closed &&
@@ -1607,6 +1609,11 @@ class CarPlayController(
                 log = { message -> if (!isStaleWirelessRun(generation)) debugLog(message) },
             )
             wirelessDiagnostics = diagnostics
+            wirelessLinkStats?.close()
+            wirelessLinkStats = WirelessLinkStats(
+                hotspotInfo.interfaceName,
+                log = { message -> if (!isStaleWirelessRun(generation)) debugLog(message) },
+            )
             onStatus(
                 CarPlayStatus.HotspotReady(
                     ssid = hotspotInfo.ssid,
@@ -2191,6 +2198,8 @@ class CarPlayController(
         return try {
             tunnelExecutor.execute {
                 try {
+                    // Periodic forwarded frames (about 5/s) become one count line every 5 s.
+                    val iapFolder = RepetitiveLogFolder("iAP tunnel iap2 rx counts")
                     val result = Iap2WirelessControlClient(
                         session = channel,
                         mfi = Iap2MfiAuthenticationClient(mfi),
@@ -2204,8 +2213,16 @@ class CarPlayController(
                             onWirelessTunnelReady(generation)
                         },
                         onIncoming = ::onRouteFrame,
-                        onProgress = { message -> debugLog("iAP tunnel $message") },
+                        onProgress = { message ->
+                            val id = RepetitiveLogFolder.bareIapRxId(message)
+                            if (id == null) {
+                                debugLog("iAP tunnel $message")
+                            } else {
+                                iapFolder.offer(id, "iAP tunnel $message").forEach { debugLog(it) }
+                            }
+                        },
                     )
+                    iapFolder.flush().forEach { debugLog(it) }
                     if (closed || generation != wirelessGeneration.get()) return@execute
                     when (result.terminal) {
                         Iap2WirelessControlTerminal.TIMED_OUT ->
@@ -2238,6 +2255,8 @@ class CarPlayController(
     private fun wirelessSessionListener(generation: Int, watchdog: FirstTcpWatchdog): AirPlaySessionListener =
         object : AirPlaySessionListener by sessionListener {
             private var reportedFrameSession: AirPlaySession? = null
+            /** /feedback heartbeats: only slow ones log in full; the rest are counted every 5 s. */
+            private val rtspFolder = RepetitiveLogFolder("RTSP folded")
 
             override fun onTcpAccepted(event: AirPlayTcpAccepted) {
                 if (isStaleWirelessRun(generation)) return
@@ -2257,14 +2276,22 @@ class CarPlayController(
                 if (isStaleWirelessRun(generation)) return
                 val inFlight = wirelessAirPlayRequestsInFlight.incrementAndGet()
                 wirelessLastAirPlayActivityMs.set(SystemClock.elapsedRealtime())
-                wirelessDiagnostic("RTSP request start method=$method path=$path cseq=$cseq inFlight=$inFlight")
+                // A heartbeat start is only worth a line when another request is still in flight.
+                if (!isFeedback(path) || inFlight > 1) {
+                    wirelessDiagnostic("RTSP request start method=$method path=$path cseq=$cseq inFlight=$inFlight")
+                }
             }
 
             override fun onControlRequestCompleted(method: String, path: String, cseq: String, elapsedMillis: Long) {
                 if (isStaleWirelessRun(generation)) return
                 val inFlight = wirelessAirPlayRequestsInFlight.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
                 wirelessLastAirPlayActivityMs.set(SystemClock.elapsedRealtime())
-                wirelessDiagnostic("RTSP handler done method=$method path=$path cseq=$cseq elapsedMs=$elapsedMillis inFlight=$inFlight")
+                val line = "RTSP handler done method=$method path=$path cseq=$cseq elapsedMs=$elapsedMillis inFlight=$inFlight"
+                if (!isFeedback(path) || elapsedMillis > SLOW_FEEDBACK_MILLIS) {
+                    wirelessDiagnostic(line)
+                } else {
+                    rtspFolder.offer("feedback", line, elapsedMillis).forEach { wirelessDiagnostic(it) }
+                }
             }
 
             override fun onTransportError(message: String) {
@@ -2281,6 +2308,7 @@ class CarPlayController(
                     it.sessionActive()
                     it.close()
                 }
+                wirelessLinkStats?.start()
                 wirelessConnectionProof.activate(generation, session)
                 // Keep wirelessActiveReported false until maybeCompleteWirelessHandoff() closes
                 // the Bluetooth bootstrap after the tunneled iAP2 channel is ready.
@@ -2289,7 +2317,9 @@ class CarPlayController(
 
             override fun onSessionEnded(session: AirPlaySession) {
                 if (isStaleWirelessRun(generation)) return
+                rtspFolder.flush().forEach { wirelessDiagnostic(it) }
                 wirelessDiagnostic("AirPlay session ended activeSessionPresent=${activeSession != null}")
+                wirelessLinkStats?.stop()
                 if (activeSession == null) {
                     watchdog.onTcpClosedBeforeEstablished()
                 }
@@ -2422,6 +2452,8 @@ class CarPlayController(
             closeBluetoothBootstrapTransport()
         }, delayMillis, TimeUnit.MILLISECONDS)
     }
+
+    private fun isFeedback(path: String) = path == "/feedback"
 
     private fun wirelessDiagnostic(message: String) {
         debugLog(message)
@@ -3503,6 +3535,8 @@ class CarPlayController(
                     "location=${config.identification.locationInformationEnabled} " +
                     "vehicleStatus=${config.identification.vehicleStatusEnabled}",
             )
+            // Periodic forwarded frames become one count line every 5 s.
+            val wiredIapFolder = RepetitiveLogFolder("wired iap2 rx counts")
             val result = Iap2WiredControlClient(csm, Iap2MfiAuthenticationClient(mfi)).run(
                 identification = config.identification,
                 endpoint = endpoint,
@@ -3512,7 +3546,12 @@ class CarPlayController(
                 vehicleStatusProvider = vehicleStatusProvider,
                 onIncoming = ::onRouteFrame,
                 onProgress = { message ->
-                    debugLog("wired $message")
+                    val id = RepetitiveLogFolder.bareIapRxId(message)
+                    if (id == null) {
+                        debugLog("wired $message")
+                    } else {
+                        wiredIapFolder.offer(id, "wired $message").forEach { debugLog(it) }
+                    }
                     // Issue #187: match the exact send event only. The watchdog's own
                     // timeout message ("... after carplay-start-session") must not re-arm
                     // the chain, re-send the NA, or clear wiredTcpArrived.
@@ -3532,6 +3571,7 @@ class CarPlayController(
                 // arriving; the NTDA3's iPhone stops sending iAP2 frames for minutes at a time.
                 airPlayDataRecent = { AirPlayMediaActivity.recent() },
             )
+            wiredIapFolder.flush().forEach { debugLog(it) }
             if (wiredAborted || closed || phase == Phase.IPHONE) {
                 debugLog("wired control loop finished after abort/detach")
                 return
@@ -3958,6 +3998,9 @@ class CarPlayController(
             val diagnostics = wirelessDiagnostics
             wirelessDiagnostics = null
             diagnostics?.close()
+            val linkStats = wirelessLinkStats
+            wirelessLinkStats = null
+            linkStats?.close()
             wirelessConnectionProof.clear()
             media.setIapTunnelHandler(null)
             val activeTunnel = wirelessTunnelChannel
@@ -4478,6 +4521,8 @@ class CarPlayController(
         private const val NO_IPHONE_DEVICES_LOG_INTERVAL_MILLIS = 10_000L
         private const val WIRELESS_HANDOFF_TIMEOUT_MILLIS = 45_000L
         private const val WIRELESS_BOOTSTRAP_RELEASE_QUIET_MILLIS = 2_500L
+        /** A /feedback heartbeat slower than this still logs in full. */
+        private const val SLOW_FEEDBACK_MILLIS = 100L
         private const val WIRELESS_BOOTSTRAP_RELEASE_RECHECK_MILLIS = 1_000L
         private const val WIRELESS_TCP_BT_RELEASE_DELAY_MILLIS = 1_000L
         private const val WIRELESS_SESSION_RECOVERY_INITIAL_MILLIS = 15_000L

@@ -1,3 +1,32 @@
+# DiPlay 0.5.5 — 2026-12-22
+
+Release of the 0.5.4.5 build tested in the car on 2026-12-22, with only the version changed. It collects 0.5.4.1 to 0.5.4.5:
+
+- Calls: one experimental switch, Keep the microphone open (麦克风常驻（实验性）), off by default. Off, calls enter `MODE_IN_COMMUNICATION` as in 0.4.6. On, DiPlay mixes guidance itself and plays calls on the music stream in `MODE_NORMAL` (0.5.4.3); a microphone switched off during a connection sends the next call back to the communication mode, and self-mixed guidance always stays on the music stream (0.5.4.5).
+- Upgrading from 0.5.4: the switch was on there, and an install that never changed it now starts with it off.
+- Audio sample rate on the GS5 defaults to 44.1 kHz, the unit's output rate, and its row is shown again (0.5.4.2).
+- Wireless diagnostics every 5 s (net, cpu, irq, radio) during a wireless session; quieter iAP2, RTSP and AirPlay command logs; audio stats add sequence gaps and late packets; DSP policy and source changes are logged; `diplay.log` lines carry the date; exported attachments from an earlier session are labeled (0.5.4.4).
+- Checked in the car on 0.5.4.5: calls with the microphone on are heard both ways, self-mixed guidance and source 25 over the radio work, reverse works. Not yet checked: calls with the switch off, and switching it during a connection.
+
+# DiPlay 0.5.4.3 — 2026-12-18
+
+- Guangqi GS5, Keep the microphone open (experimental), 麦克风常驻（实验性）, on: DiPlay mixes navigation guidance itself (docs/SELF_MIX_PLAN.md, stage 2) and no longer asks the car for its navigation source 27, so the DSP stays in its media mode. At the start of each prompt the media and navigation levels are read from `DspManager` and the prompt is raised or lowered in PCM to the loudness the car's navigation mode would give it: gain = DSP step 20 + navigation tone curve − DSP media step, at most +12 dB, with a −1 dBFS limiter above 0 dB. Navigation level 0 mutes guidance. DiPlay's music goes down by "Lower music during navigation prompts" (default 6 dB) over 300 ms and back over 500 ms, released at the guidance track latency less 50 ms as before. Over the radio or Bluetooth music (DSP policy 2 or 4) Android is not heard, so a prompt holds the voice source 25 like Siri and plays at the voice volume; the radio pauses for it. The log reads `guidance mix: media 10 (-27 dB) navi 15 (-15.0 dB) gain +2.0 dB`. Chosen when the connection starts.
+- Calls with the microphone on play on the music stream (`STREAM_MUSIC`), at the media volume, still in `MODE_NORMAL`. On 0.5.4 the voice-call stream in that mode was not heard in the car. This also applies when the microphone is switched on during a connection, from the next call.
+- With the switch off nothing changes: guidance asks for source 27, calls switch to `MODE_IN_COMMUNICATION` as in 0.4.6. The call routing log line adds `selfMix=true/false`. Switching it now shows "Reconnect now".
+- Not compiled or checked in the car yet: whether guidance sounds as loud as in the car's navigation mode (the target assumes the car's guidance also passes DSP step 20), whether the iPhone sends the call to the car at all with the microphone on, and echo heard by the other party while the call plays on the speakers in `MODE_NORMAL` (Call echo cancellation can be tried).
+
+# DiPlay 0.5.4.2 — 2026-12-17
+
+- Audio sample rate on the Guangqi GS5: CarPlay music is negotiated at 44.1 kHz by default, the rate of the unit's primary output (`/etc/audio_policy.conf`: 44.1 kHz, 16-bit stereo into the TEF6638). At 48 kHz AudioFlinger resampled every frame. A rate stored earlier is kept; other head units still default to 48 kHz. Applies at the next connection. Not yet checked in the car.
+- The audio sample rate row is shown again on the GS5, with "(default)" on 44.1 kHz. It had been hidden on the belief that the hardware runs at 48 kHz.
+
+# DiPlay 0.5.4.1 — 2026-12-17
+
+- Calls on the Guangqi GS5 are back to the 0.4.6 audio behaviour by default: each CarPlay call switches the head unit to `MODE_IN_COMMUNICATION`, records from its own `VOICE_COMMUNICATION` input and switches back when it ends. 0.4.6 was heard both ways in the car; the switch costs about a second of no sound either way as the call starts. The code that enters and leaves the mode is the same as in 0.4.6.
+- One setting decides it there: Keep the microphone open (experimental), 麦克风常驻（实验性）, now off by default. On keeps the microphone open for the whole CarPlay session and keeps calls in `MODE_NORMAL`; tested in the car on 0.5.4, the call then stays on the iPhone, with its own microphone and speaker, and the head unit neither records nor plays it, until DiPlay mixes the call itself (docs/SELF_MIX_PLAN.md, stage 2). Each call decides from whether the standing microphone is actually open, so a change applies from the next call without reconnecting.
+- The separate "Switch to communication audio mode during calls" row is hidden on the GS5 and its stored value is not read there; other head units are unchanged. The call routing log line adds `standing=on/off` and reports `communicationMode=true(guangqi:standing)`.
+- Kept from after 0.4.6 in both states: source 25 for calls over the radio or Bluetooth music, and the call playback trim.
+
 # DiPlay 0.5.3.13 — 2026-12-15
 
 - Logs on the Guangqi GS5: the headlight, speed and gear lines now also go into the exported `diplay.log`, not only logcat, prefixed `Vehicle: [tag]`. Headlights: subscribed or subscribe failed, the one line after five missed reads, reading back after misses, the first on/off, vehicle service missing. Speed: subscribed, polling, stopped, subscribe failed, first speed, each gear change. A failed `IVehicleManager` subscribe is written too. Per-read failures stay in logcat only, so a read failing once a second does not fill the file.

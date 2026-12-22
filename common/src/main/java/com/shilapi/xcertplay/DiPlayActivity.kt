@@ -1570,11 +1570,14 @@ class DiPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveCallMicCompatibility(this, it)
                 markReconnectNeeded()
             }
-            toggle(card, getString(R.string.settings_call_communication_mode),
-                getString(R.string.settings_call_communication_mode_description),
-                AirPlayPersistence.loadCallCommunicationMode(this)) {
-                AirPlayPersistence.saveCallCommunicationMode(this, it)
-                markReconnectNeeded()
+            // Guangqi: the standing microphone decides the call's audio mode (CallAudioMode).
+            if (!GuangqiHiddenSettings.active) {
+                toggle(card, getString(R.string.settings_call_communication_mode),
+                    getString(R.string.settings_call_communication_mode_description),
+                    AirPlayPersistence.loadCallCommunicationMode(this)) {
+                    AirPlayPersistence.saveCallCommunicationMode(this, it)
+                    markReconnectNeeded()
+                }
             }
             audioFocusControls(card)
             if (com.shilapi.xcertplay.media.GuangqiGuidanceMusic.supported()) {
@@ -1603,6 +1606,8 @@ class DiPlayActivity : ComponentActivity() {
                 toggle(card, getString(R.string.settings_standing_microphone),
                     getString(R.string.settings_standing_microphone_description), standing.enabled(this)) {
                     standing.setEnabled(this, it)
+                    // Guidance mixing is chosen when the connection starts.
+                    markReconnectNeeded()
                 }
             }
             if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping) && !GuangqiHiddenSettings.active) {
@@ -1753,14 +1758,16 @@ class DiPlayActivity : ComponentActivity() {
                 bufferPresets.indexOf(AirPlayPersistence.loadMediaBufferMillis(this)).coerceAtLeast(0)) {
                 AirPlayPersistence.saveMediaBufferMillis(this, bufferPresets[it])
             }
-            if (!GuangqiHiddenSettings.active) {
+            run {
                 val sampleRates = AirPlayPersistence.AUDIO_SAMPLE_RATES
+                // Guangqi defaults to 44.1 kHz, so the "(default)" mark moves there.
+                val guangqi = GuangqiHiddenSettings.active
                 choice(
                     card,
                     getString(R.string.settings_audio_sample_rate),
                     listOf(
-                        getString(R.string.settings_audio_sample_rate_48000),
-                        getString(R.string.settings_audio_sample_rate_44100),
+                        getString(if (guangqi) R.string.settings_audio_sample_rate_48000_plain else R.string.settings_audio_sample_rate_48000),
+                        getString(if (guangqi) R.string.settings_audio_sample_rate_44100_default else R.string.settings_audio_sample_rate_44100),
                     ),
                     sampleRates.indexOf(AirPlayPersistence.loadAudioSampleRate(this)).coerceAtLeast(0),
                     reconnects = false,
@@ -3706,10 +3713,11 @@ class DiPlayActivity : ComponentActivity() {
         appendLine("Full report build failed: ${buildError.javaClass.simpleName}: ${buildError.message}")
         appendLine()
         val names = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES.toList()
+        val sessionStart = DiagnosticLogSection.sessionStartMillis(File(filesDir, "logs"))
         names.forEach { name ->
             val file = File(filesDir, "logs/$name")
             if (file.isFile) {
-                appendLine("--- $name ---")
+                appendLine(DiagnosticLogSection.header(name, file.lastModified(), sessionStart))
                 runCatching {
                     file.useLines { lines -> lines.forEach { line -> DiagnosticRedactor.redact(line)?.let { appendLine(it) } } }
                 }
@@ -3759,10 +3767,11 @@ class DiPlayActivity : ComponentActivity() {
         append(DalvikGcLog.report())
         appendLine()
         val logFiles = listOf("bluetooth-diagnostic.log", CarSelfTestActivity.REPORT_NAME) + SessionLogFile.REPORT_NAMES
+        val sessionStart = DiagnosticLogSection.sessionStartMillis(File(appContext.filesDir, "logs"))
         for (name in logFiles) {
             val file = File(appContext.filesDir, "logs/$name")
             if (file.isFile) {
-                appendLine("--- $name ---")
+                appendLine(DiagnosticLogSection.header(name, file.lastModified(), sessionStart))
                 file.useLines { lines -> lines.forEach { line -> DiagnosticRedactor.redact(line)?.let { appendLine(it) } } }
             }
         }
