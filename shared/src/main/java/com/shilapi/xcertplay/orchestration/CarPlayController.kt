@@ -342,7 +342,6 @@ class CarPlayController(
         GuangqiStockAssistant.recover(appContext)
         com.shilapi.xcertplay.media.GuangqiNavigationSource.recover(appContext, ::debugLog)
         com.shilapi.xcertplay.media.GuangqiAssistantSource.recover(appContext, ::debugLog)
-        com.shilapi.xcertplay.media.GuangqiMediaMute.watch(appContext, ::debugLog)
         com.shilapi.xcertplay.network.StationWifiPause.recover(appContext, ::debugLog)
     }
     private val wirelessAirPlayRequestsInFlight = AtomicInteger()
@@ -414,8 +413,6 @@ class CarPlayController(
                 "AirPlay session active controller=${session.controllerId ?: "unknown"} " +
                     "peer=${session.host}",
             )
-            com.shilapi.xcertplay.media.GuangqiMediaMute.watch(appContext, ::debugLog)
-            com.shilapi.xcertplay.media.GuangqiMediaMute.check(appContext, "session start", ::debugLog)
             if (config.transport == CarPlayTransport.WIRELESS) {
                 val output = runCatching {
                     @Suppress("DEPRECATION")

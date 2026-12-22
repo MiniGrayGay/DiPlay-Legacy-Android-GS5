@@ -2,5 +2,4 @@
 <resources>
     <string name="car_volume_media">媒体音量</string>
     <string name="car_volume_navigation">导航音量</string>
-    <string name="car_media_mute_hint">车机媒体静音已打开，CarPlay 没有声音。按一下音量键就能解除。</string>
 </resources>
