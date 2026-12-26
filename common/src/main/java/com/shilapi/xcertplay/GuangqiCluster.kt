@@ -156,10 +156,25 @@ internal object GuangqiCluster {
         private var active = false
         private var totalMeters = 0L
         private var totalSeconds = 0L
+        private var last: com.shilapi.xcertplay.hud.ClusterTurnGuidance? = null
+        private var repeats = 0
+
+        /**
+         * Sends the next turn again on the next two updates even if it did not change. The cluster
+         * service only listens for guidance once it has handled the ready broadcast, so a turn sent
+         * together with that is lost, and a standing car has no newer one.
+         */
+        fun repeatNext() {
+            repeats = 2
+        }
 
         fun update(guidance: com.shilapi.xcertplay.hud.ClusterTurnGuidance?, enabled: Boolean) {
             val shown = guidance?.takeIf { enabled && it.icon != 0 }
             if (shown == null && !active) return
+            if (shown == last) {
+                if (repeats == 0) return
+                repeats--
+            }
             if (shown == null) {
                 totalMeters = 0
                 totalSeconds = 0
@@ -174,6 +189,7 @@ internal object GuangqiCluster {
                 Log.w(TAG, "cluster guidance broadcast failed", error)
                 return
             }
+            last = shown
             if (active != (shown != null)) {
                 active = shown != null
                 log(if (active) "Cluster map: turn-by-turn sent to the cluster" else "Cluster map: turn-by-turn cleared on the cluster")

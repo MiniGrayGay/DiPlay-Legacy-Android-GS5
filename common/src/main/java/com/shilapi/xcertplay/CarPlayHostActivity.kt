@@ -586,12 +586,13 @@ class CarPlayHostActivity : ComponentActivity() {
         runOnUiThread {
             clusterTurnGuidance = guidance
             applyClusterTurnOverlay()
-            if (GuangqiCluster.present(this)) {
-                guangqiClusterGuidance.update(guidance, AirPlayPersistence.loadClusterMapEnabled(this) &&
-                    AirPlayPersistence.loadClusterTurnInfo(this))
-            }
+            updateGuangqiGuidance()
         }
     }
+    private val guangqiCluster by lazy { GuangqiCluster.present(this) }
+    /** Guangqi, cluster map off, route running: the still layer that goes with [updateGuangqiGuidance]. */
+    private var turnOnlyPresentation: ClusterMapPresentation? = null
+    private var turnOnlyFailed = false
     // Copies of stream 111 outside the dashboard (centre card, launcher maps) each get their own decoder.
     private val mirrorSink: (String, Surface?) -> Unit = { key, surface -> sink?.setMirrorSurface(SCREEN_TYPE_ALT, key, surface) }
     private val mirrorsChanged: () -> Unit = {
@@ -768,6 +769,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private val refreshTurnOverlay = object : Runnable {
         override fun run() {
             com.shilapi.xcertplay.hud.NavigationOutputs.refreshTurnOverlay()
+            updateGuangqiGuidance()
             mainHandler.postDelayed(this, 1_000L)
         }
     }
@@ -1758,15 +1760,62 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog(if (surface != null) "Centre map: mirroring the dashboard stream" else "Centre map: mirror stopped")
     }
 
+    private fun guangqiLayerShows() = clusterPresentation?.isShowing == true || turnOnlyPresentation?.isShowing == true
+
+    /**
+     * Guangqi: CarPlay's next turn on the cluster's own dial, with or without the cluster map. The car
+     * draws it; no picture is needed. But `gaei.cluster.service` takes guidance only from a navigation
+     * source that reported ready, so without the map DiPlay reports ready while a route runs. It then
+     * shows a still placeholder: an external display without a window gets a copy of the centre screen.
+     */
+    private fun updateGuangqiGuidance() {
+        if (!guangqiCluster) return
+        val map = AirPlayPersistence.loadClusterMapEnabled(this)
+        val wanted = AirPlayPersistence.loadClusterTurnInfo(this)
+        val turnOnly = wanted && !map && clusterTurnGuidance != null && !secondScreen.active && showTurnOnlyLayer()
+        if (turnOnly) {
+            if (!guangqiClusterReady.reported) guangqiClusterGuidance.repeatNext()
+            syncGuangqiClusterReady()
+        }
+        guangqiClusterGuidance.update(clusterTurnGuidance, wanted && (map || turnOnly))
+        if (!turnOnly) closeTurnOnlyLayer()
+    }
+
+    private fun showTurnOnlyLayer(): Boolean {
+        if (turnOnlyPresentation?.isShowing == true) return true
+        if (turnOnlyFailed) return false
+        val display = ClusterMapPresentation.findDisplay(this) ?: return false
+        // The application context keeps the window up while DiPlay is in the background.
+        val layer = ClusterMapPresentation(applicationContext, display, turnOnly = true) {}
+        return try {
+            layer.show()
+            turnOnlyPresentation = layer
+            appendLog("Cluster map: off; showing the placeholder for turn-by-turn")
+            true
+        } catch (error: RuntimeException) {
+            turnOnlyFailed = true // until the next route
+            appendLog("Cluster map: placeholder failed ${error.javaClass.simpleName}: ${error.message}")
+            false
+        }
+    }
+
+    private fun closeTurnOnlyLayer() {
+        if (clusterTurnGuidance == null) turnOnlyFailed = false
+        val layer = turnOnlyPresentation ?: return
+        turnOnlyPresentation = null
+        runCatching { layer.dismiss() }
+        syncGuangqiClusterReady()
+    }
+
     /** Guangqi: the cluster composites our layer only while a navigation source reports ready. */
     private fun syncGuangqiClusterReady() {
         // The cluster takes DiPlay's layer as soon as it shows, with the dark placeholder until the
         // CarPlay map arrives; it goes back to its own screen when the layer goes away.
-        guangqiClusterReady.update(clusterPresentation?.isShowing == true)
+        guangqiClusterReady.update(guangqiLayerShows())
     }
 
     private fun refreshGuangqiClusterReady(why: String) {
-        guangqiClusterReady.refresh(clusterPresentation?.isShowing == true, why)
+        guangqiClusterReady.refresh(guangqiLayerShows(), why)
     }
 
     // The dashboard map pause must not stop the stream while a copy of the map is on screen.
@@ -1835,6 +1884,10 @@ class CarPlayHostActivity : ComponentActivity() {
             MapMirrors.setStreamActive(false)
         }
         if (MapMirrors.onChanged === mirrorsChanged) MapMirrors.onChanged = null
+        if (turnOnlyPresentation != null) {
+            guangqiClusterGuidance.update(null, enabled = false)
+            closeTurnOnlyLayer()
+        }
         dismissClusterPresentation("activity destroyed", retain = CarPlayBackgroundSession.hasSession())
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)

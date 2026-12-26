@@ -1,3 +1,9 @@
+# DiPlay 0.5.5.5 — 2026-12-26
+
+- Guangqi: turn-by-turn on the cluster no longer needs the cluster map. The car draws the turns itself; with the map off, DiPlay reports navigation ready while a route runs and shows a still placeholder in the middle of the cluster, without a video stream.
+- The turn-by-turn and stock map rows show with the cluster map off too (both are under Show more options).
+- Not checked in the car yet.
+
 # DiPlay 0.5.5.4 — 2026-12-26
 
 - Guangqi head units: ten more settings that are no use there are hidden: HEVC, picture adjustments (while the direct SurfaceView, the default there, is on), square corners, hiding the map card away from the home screen, the reverse cold start, re-fronting for a dock bar, the call microphone compatibility mode, the call downlink on the music stream, ducking media for announcements, and map sharing with other launchers. Except for picture adjustments these also run at their defaults there, whatever was stored, because they can no longer be switched off.

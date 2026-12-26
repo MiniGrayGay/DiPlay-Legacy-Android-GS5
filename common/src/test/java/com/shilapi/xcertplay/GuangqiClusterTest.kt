@@ -11,13 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDisplayManager
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], manifest = Config.NONE)
+@Config(sdk = [29])
 class GuangqiClusterTest {
     private lateinit var context: Context
 
@@ -152,6 +155,84 @@ class GuangqiClusterTest {
         assertEquals(base.fps, tuned.fps)
         assertEquals(GuangqiCluster.safeArea(856, 480), tuned.safeArea)
         assertTrue(used.contains("mm=155") && used.contains("url=maps:/car/instrumentcluster"))
+    }
+
+    @Test fun aRepeatedTurnIsSentTwiceMoreThenOnlyWhenItChanges() {
+        val sender = GuangqiCluster.GuidanceSender(context) {}
+        val turn = com.shilapi.xcertplay.hud.ClusterTurnGuidance(2, 0, 120, "Main St")
+        sender.repeatNext()
+        repeat(6) { sender.update(turn, enabled = true) }
+        assertEquals(3, shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.size)
+    }
+
+    @Test fun turnsReachTheClusterWithTheMapOffWhileARouteRuns() = withHost { host ->
+        AirPlayPersistence.saveClusterMapEnabled(context, false)
+        host.tick(null)
+        assertTrue("nothing without a route", sent().isEmpty())
+
+        val turn = com.shilapi.xcertplay.hud.ClusterTurnGuidance(2, 0, 120, "Main St")
+        repeat(4) { host.tick(turn) }
+        // Ready first, then the turn; again twice, because the service may not listen yet.
+        assertEquals(listOf("ready1", "ready3", "turn2", "turn2", "turn2"), sent())
+        val layer = host.layer()!!
+        assertTrue(layer.isShowing)
+        val label: android.widget.TextView = ReflectionHelpers.getField(layer, "waitingLabel")
+        assertEquals(context.getString(com.shilapi.xcertplay.host.R.string.cluster_map_off), label.text.toString())
+        assertFalse("no video surface", hasSurfaceView(layer.window!!.decorView))
+
+        host.tick(null)
+        assertEquals("cleared before the exit", listOf("turn0", "ready2"), sent().drop(5))
+        assertFalse(layer.isShowing)
+        assertEquals(null, host.layer())
+    }
+
+    @Test fun turningTheTurnsOffStopsThemWithTheMapOff() = withHost { host ->
+        AirPlayPersistence.saveClusterMapEnabled(context, false)
+        AirPlayPersistence.saveClusterTurnInfo(context, false)
+        host.tick(com.shilapi.xcertplay.hud.ClusterTurnGuidance(2, 0, 120, "Main St"))
+        assertTrue(sent().isEmpty())
+        assertEquals(null, host.layer())
+    }
+
+    @Test fun withTheMapOnTheTurnsNeedNoLayerOfTheirOwn() = withHost { host ->
+        AirPlayPersistence.saveClusterMapEnabled(context, true)
+        host.tick(com.shilapi.xcertplay.hud.ClusterTurnGuidance(2, 0, 120, "Main St"))
+        assertEquals(listOf("turn2"), sent())
+        assertEquals(null, host.layer())
+    }
+
+    private fun CarPlayHostActivity.tick(turn: com.shilapi.xcertplay.hud.ClusterTurnGuidance?) {
+        ReflectionHelpers.setField(this, "clusterTurnGuidance", turn)
+        ReflectionHelpers.callInstanceMethod<Unit>(this, "updateGuangqiGuidance")
+    }
+
+    private fun CarPlayHostActivity.layer(): ClusterMapPresentation? = ReflectionHelpers.getField(this, "turnOnlyPresentation")
+
+    /** What went to the cluster service: "ready" with its state, "turn" with its icon. */
+    private fun sent() = shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents
+        .filter { it.action == GuangqiCluster.ACTION }.map {
+            if (it.getIntExtra("KEY_TYPE", -1) == GuangqiCluster.KEY_TYPE_GUIDANCE) "turn${it.getIntExtra("ICON", -1)}"
+            else "ready${it.getIntExtra("EXTRA_STATE", -1)}"
+        }
+
+    private fun hasSurfaceView(view: android.view.View): Boolean = view is android.view.SurfaceView ||
+        view is android.view.ViewGroup && (0 until view.childCount).any { hasSurfaceView(view.getChildAt(it)) }
+
+    private fun withHost(block: (CarPlayHostActivity) -> Unit) {
+        installClusterService()
+        val id = ShadowDisplayManager.addDisplay("w1280dp-h720dp-mdpi", 5)
+        val manager = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        shadowOf(manager.getDisplay(id)).setFlags(android.view.Display.FLAG_PRESENTATION)
+        val host = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+        try {
+            block(host)
+        } finally {
+            host.layer()?.dismiss()
+            for (name in listOf("teardownExecutor", "airPlayCommandExecutor")) {
+                ReflectionHelpers.getField<java.util.concurrent.ExecutorService>(host, name).shutdownNow()
+            }
+            ShadowDisplayManager.removeDisplay(id)
+        }
     }
 
     private fun installClusterService() {

@@ -1833,11 +1833,12 @@ class DiPlayActivity : ComponentActivity() {
                 else FloatingDotOverlay.setEnabled(this, it)
                 render()
             }
-            if (clusterMapEnabled && GuangqiCluster.present(this) && moreOptionsShown()) {
+            // The car draws the turns itself, and the stock maps are handled either way: neither needs the map.
+            if (GuangqiCluster.present(this) && moreOptionsShown()) {
                 toggle(card, getString(R.string.cluster_turn_info), getString(R.string.cluster_turn_info_description),
                     AirPlayPersistence.loadClusterTurnInfo(this)) { AirPlayPersistence.saveClusterTurnInfo(this, it) }
             }
-            if (clusterMapEnabled && GuangqiCluster.present(this) && moreOptionsShown()) {
+            if (GuangqiCluster.present(this) && moreOptionsShown()) {
                 val stockMaps = com.shilapi.xcertplay.orchestration.GuangqiStockMaps
                 val modes = com.shilapi.xcertplay.orchestration.GuangqiStockMaps.Mode.entries
                 choice(card, getString(R.string.settings_stock_maps), listOf(

@@ -30,6 +30,8 @@ import com.shilapi.xcertplay.hud.ClusterTurnGuidance
 internal class ClusterMapPresentation(
     context: Context,
     display: Display,
+    /** Guangqi with the cluster map off: only the still placeholder, no video surface. */
+    private val turnOnly: Boolean = false,
     private var onSurface: (Surface?) -> Unit,
 ) : Presentation(context, display) {
 
@@ -97,7 +99,7 @@ internal class ClusterMapPresentation(
                 outputSurface = null
             }
         })
-        root.addView(surfaceView, videoParams)
+        if (!turnOnly) root.addView(surfaceView, videoParams)
         waitingLabel = TextView(context).apply {
             text = waitingText()
             setTextColor(if (guangqi) GUANGQI_PLACEHOLDER_TEXT else Color.DKGRAY)
@@ -127,7 +129,11 @@ internal class ClusterMapPresentation(
     }
 
     private fun waitingText(): String =
-        context.getString(if (sessionActive) R.string.cluster_waiting_for_map else R.string.cluster_waiting_for_carplay)
+        context.getString(when {
+            turnOnly -> R.string.cluster_map_off
+            sessionActive -> R.string.cluster_waiting_for_map
+            else -> R.string.cluster_waiting_for_carplay
+        })
 
     /** Cross-fades the waiting placeholder over the live map; the SurfaceView stays visible under it. */
     fun setStreamActive(active: Boolean) {
