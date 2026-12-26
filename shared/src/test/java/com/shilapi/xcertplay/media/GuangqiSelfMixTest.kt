@@ -78,7 +78,7 @@ class GuangqiSelfMixTest {
         // 500 ms later, five release time constants: nearly the full gain again.
         val quiet = mono(List(500) { 1_000 })
         gain.apply(quiet, 0, quiet.size, 2f)
-        assertEquals(2_000, samples(quiet).last(), 20)
+        assertEquals(2_000.0, samples(quiet).last().toDouble(), 20.0)
     }
 
     @Test

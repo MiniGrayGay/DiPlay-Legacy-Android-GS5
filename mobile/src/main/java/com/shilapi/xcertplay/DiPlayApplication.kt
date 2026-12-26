@@ -53,6 +53,10 @@ class DiPlayApplication : Application() {
                 com.shilapi.xcertplay.orchestration.GuangqiStockMaps.start(this)
             } catch (ignored: Throwable) {
             }
+            try {
+                com.shilapi.xcertplay.orchestration.GuangqiSpeechStub.start(this)
+            } catch (ignored: Throwable) {
+            }
         }
     }
 

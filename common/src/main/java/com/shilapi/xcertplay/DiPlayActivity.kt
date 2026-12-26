@@ -1601,6 +1601,13 @@ class DiPlayActivity : ComponentActivity() {
                     takeover.setEnabled(this, it)
                 }
             }
+            if (com.shilapi.xcertplay.orchestration.GuangqiSpeechStub.supported()) {
+                val speech = com.shilapi.xcertplay.orchestration.GuangqiSpeechStub
+                toggle(card, getString(R.string.settings_speech_stub),
+                    getString(R.string.settings_speech_stub_description), speech.enabled(this)) {
+                    speech.setEnabled(this, it)
+                }
+            }
             if (com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone.supported()) {
                 val standing = com.shilapi.xcertplay.orchestration.GuangqiStandingMicrophone
                 toggle(card, getString(R.string.settings_standing_microphone),

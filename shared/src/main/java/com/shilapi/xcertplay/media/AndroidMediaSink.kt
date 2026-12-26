@@ -92,6 +92,9 @@ internal class AudioFocusCoordinator(
         override fun outputLatencyMillis(): Long = outputLatencyMillis(AudioChannel.MEDIA,
             GuangqiNavigationSource.DEFAULT_LATENCY_MILLIS)
 
+        override fun volumeLatencyMillis(): Long = GuangqiNavigationSource.volumeLatencyMillis(
+            outputLatencyMillis(), trackBufferMillis(AudioChannel.MEDIA))
+
         override fun navigationLatencyMillis(): Long = outputLatencyMillis(AudioChannel.NAVIGATION,
             GuangqiNavigationSource.DEFAULT_GUIDANCE_LATENCY_MILLIS)
     }
@@ -216,7 +219,7 @@ internal class AudioFocusCoordinator(
     /** Called before every guidance PCM write, whatever the focus settings; [peak] is its loudest sample. */
     fun onNavigationPcm(peak: Int) {
         if (closed) return
-        val audible = peak >= AUDIBLE_PEAK
+        val audible = isAudible(peak)
         if (guidanceMix != null) guidanceMix.onNavigationPcm(report, mixMusic, audible)
         else guidanceSource?.onNavigationPcm(report, switchGuard, audible)
     }
@@ -268,6 +271,22 @@ internal class AudioFocusCoordinator(
             (AudioTrack::class.java.getMethod("getLatency").invoke(track) as Int).toLong()
         }.getOrDefault(fallback)
     }
+
+    /** The length of [channel]'s track buffer, 0 when it cannot be read (Android 4.4 hides the call). */
+    @Synchronized
+    private fun trackBufferMillis(channel: AudioChannel): Long {
+        val track = active.entries.firstOrNull { it.value.channel == channel }?.key ?: return 0L
+        return runCatching {
+            val frames = AudioTrack::class.java.getDeclaredMethod("getNativeFrameCount")
+                .apply { isAccessible = true }.invoke(track) as Int
+            frames * 1_000L / track.sampleRate
+        }.getOrDefault(0L)
+    }
+
+    /** Guangqi: guidance waits for the car's switch to source 27, so its renderer must queue that long. */
+    val guidanceWaitsForCar: Boolean get() = guidanceSource != null
+
+    fun isAudible(peak: Int): Boolean = peak >= AUDIBLE_PEAK
 
     @Synchronized
     fun close() {
@@ -2374,7 +2393,9 @@ private class AudioRenderer(
     // Keep absent framework types out of Dalvik's erased lambda/field casts on KitKat.
     private var trackAttributes: Any? = null
     private var mappedChannel: AudioChannel? = null
-    private val queue = LinkedBlockingQueue<AudioPacket>(MAX_QUEUED_PACKETS)
+    private val queue = LinkedBlockingQueue<AudioPacket>(MAX_HELD_GUIDANCE_PACKETS)
+    /** Guangqi: set for guidance that waits for the car's switch; its queue may span the wait. */
+    @Volatile private var guidanceCatchUp: GuidanceCatchUp? = null
     @Volatile private var running = true
     @Volatile private var started = false
     private var codec: MediaCodec? = null
@@ -2490,19 +2511,24 @@ private class AudioRenderer(
         // backlog in stream time via RTP timestamps and drop the head while
         // it spans more than MAX_SYNC_BACKLOG_MS. Short bursts after a Wi-Fi
         // gap stay under the budget and are still kept whole.
+        // Guangqi guidance waits here while the car switches, longer than that budget: the head is
+        // then the prompt's first words, not stale audio. GuidanceCatchUp shortens it in the pauses.
+        val holdsGuidance = guidanceCatchUp != null
+        val maxPackets = if (holdsGuidance) MAX_HELD_GUIDANCE_PACKETS else MAX_QUEUED_PACKETS
+        val maxBacklogMs = if (holdsGuidance) MAX_HELD_GUIDANCE_MS else MAX_SYNC_BACKLOG_MS
         var trimmedBacklog = false
         if (rtpClockRate > 0) {
             var guard = 0
-            while (guard++ < MAX_QUEUED_PACKETS) {
+            while (guard++ < maxPackets) {
                 val head = queue.peek() ?: break
                 val backlogMs = RtpClock.spanMillis(head.sample, sample, rtpClockRate)
-                if (backlogMs <= MAX_SYNC_BACKLOG_MS) break
+                if (backlogMs <= maxBacklogMs) break
                 if (queue.poll() == null) break
                 packetsDropped.incrementAndGet()
                 trimmedBacklog = true
             }
         }
-        if (!queue.offer(AudioPacket(rtp, sample))) {
+        if (queue.size >= maxPackets || !queue.offer(AudioPacket(rtp, sample))) {
             // Hard cap raced: make room from the oldest end, never the newest.
             // Exactly one packet is lost either way (the polled oldest, or the
             // incoming one if a racing submitter refilled the slot).
@@ -2513,7 +2539,7 @@ private class AudioRenderer(
         }
         if (trimmedBacklog && !droppedPacketsLogged) {
             droppedPacketsLogged = true
-            Log.w(TAG, "audio backlog over ${MAX_SYNC_BACKLOG_MS}ms; dropping oldest packets to bound latency")
+            Log.w(TAG, "audio backlog over ${maxBacklogMs}ms; dropping oldest packets to bound latency")
             report("Audio: backlog trimmed audioType=${format.audioType}")
         }
     }
@@ -2820,6 +2846,9 @@ private class AudioRenderer(
         }
         val selection = mappedSelection()
         mappedChannel = selection.channel
+        if (selection.channel == AudioChannel.NAVIGATION && audioFocusCoordinator.guidanceWaitsForCar) {
+            guidanceCatchUp = GuidanceCatchUp()
+        }
         val streamOverride = channelOverride(selection.channel)
         var attributes: Any? = if (realSdkInt() >= 21) audioAttributesFor(selection, streamOverride) else null
         trackAttributes = attributes
@@ -3328,6 +3357,13 @@ private class AudioRenderer(
             }
             if (drop) return
         }
+        if (playbackStarted && length > 0) guidanceCatchUp?.let { catchUp ->
+            val frames = length / frameBytes
+            val played = track.playbackHeadPosition.toLong() and 0xffffffffL
+            val waiting = (totalWrittenFrames - played).coerceAtLeast(0L) + queue.size.toLong() * frames
+            if (catchUp.drop(waiting * 1_000L / format.sampleRate, frames * 1_000f / format.sampleRate,
+                    audioFocusCoordinator.isAudible(pcm16Peak(data, offset, length)))) return
+        }
         voiceFilter?.process(data, offset, length)
         if (!fadeApplied) {
             applyFadeIn(data, offset, length)
@@ -3491,6 +3527,8 @@ private class AudioRenderer(
             "decoderDroppedTotal=$inputDropped outputBuffersTotal=$outputBuffers rebuffers=$rebufferCount " +
             // Calls only: a report can then tell whether the head unit was in call mode at the time.
             (if (callTrim != null) "mode=${audioFocusCoordinator.audioModeName()} " else "") +
+            // Silence left out of guidance to make up for the car's switch, whole stream.
+            (guidanceCatchUp?.let { "pausesCutMs=${it.droppedMillis} " } ?: "") +
             "ended=$force"
         Log.i(STATS_TAG, line)
         report(line)
@@ -3628,6 +3666,12 @@ private class AudioRenderer(
         // a backlog older than this is stale audio that only drifts A/V sync,
         // so submit() drops it from the oldest end.
         const val MAX_SYNC_BACKLOG_MS = 600L
+        /**
+         * Guangqi guidance held for the car's switch: at most GATE_TIMEOUT_MILLIS (1.2 s) per switch on
+         * top of what an earlier one left. iPhone guidance is 7.5 ms a packet at 8 kHz.
+         */
+        const val MAX_HELD_GUIDANCE_MS = 3_000L
+        const val MAX_HELD_GUIDANCE_PACKETS = 640
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
         const val STATS_TAG = "DiPlay-AudioStats"
         const val STATS_WINDOW_NS = 5_000_000_000L

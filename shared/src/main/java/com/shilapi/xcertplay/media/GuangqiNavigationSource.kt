@@ -41,7 +41,10 @@ import java.lang.reflect.Proxy
  * A prompt is held back until the car has switched ([awaitGate], at most [GATE_TIMEOUT_MILLIS]):
  * before that the car plays guidance in its media mode, about 17 dB quieter at media 10 and guidance
  * 15, and the first words were hard to hear. The iPhone's packets wait in the renderer's queue
- * meanwhile, so the prompt plays whole, about 0.7 s late with music playing and 0.15 s without.
+ * meanwhile, so the prompt plays whole, about 0.55 s late with music playing and 0.4 s without. That
+ * queue must be long enough for the wait: until 0.5.5.2 it kept only 600 ms, less than the wait, and
+ * the first 0.3 s of almost every prompt was dropped. [GuidanceCatchUp] takes the delay back out of
+ * the pauses.
  *
  * The source is held from the first audible guidance PCM write until the last audible one has played:
  * the guidance track's own output latency, less [EARLY_MILLIS] for the car's handling of the release.
@@ -81,8 +84,13 @@ internal class GuangqiNavigationSource(
         fun mediaPlaying(): Boolean
         /** Lowers DiPlay's own music for the switch, or puts it back. */
         fun duckForSwitch(on: Boolean)
-        /** How long a volume change takes to reach the speakers. */
+        /** How long music written now takes to be heard: the track's buffer and the mixer's output. */
         fun outputLatencyMillis(): Long
+        /**
+         * How long a volume change takes to be heard. `setStereoVolume` acts where AudioFlinger mixes,
+         * after the track's buffer, so only the output behind the mixer counts ([volumeLatencyMillis]).
+         */
+        fun volumeLatencyMillis(): Long = outputLatencyMillis()
         /** How long guidance written now takes to be heard. */
         fun navigationLatencyMillis(): Long = DEFAULT_GUIDANCE_LATENCY_MILLIS
     }
@@ -108,6 +116,8 @@ internal class GuangqiNavigationSource(
     /** Closed from a prompt's first audible write until the car has switched; guidance waits. */
     @Volatile private var gateOpen = true
     private val gateLock = Object()
+    /** When the gate last closed, for the log. */
+    @Volatile private var gateClosedNanos = 0L
 
     /** True while guidance may play. */
     val guidanceGateOpen: Boolean get() = gateOpen
@@ -137,7 +147,8 @@ internal class GuangqiNavigationSource(
         }
         // The hold counts from the guidance that now plays, not from before the wait.
         lastPcmNanos = nowNanos()
-        log("guidance source $SOURCE_CARPLAY_NAVI: guidance plays ($reason)")
+        log("guidance source $SOURCE_CARPLAY_NAVI: guidance plays ($reason) " +
+            "heldMs=${(lastPcmNanos - gateClosedNanos) / 1_000_000L}")
     }
 
     /** Called on every guidance PCM write; [audible] is false for silence. */
@@ -146,6 +157,7 @@ internal class GuangqiNavigationSource(
         lastPcmNanos = nowNanos()
         if (api == null || wanted) return
         wanted = true
+        gateClosedNanos = lastPcmNanos
         gateOpen = false
         handler.post { acquire(report, guard) }
     }
@@ -166,9 +178,12 @@ internal class GuangqiNavigationSource(
             if (guard != null && music) {
                 val latency = runCatching { guard.outputLatencyMillis() }.getOrDefault(DEFAULT_LATENCY_MILLIS)
                     .coerceIn(MIN_LATENCY_MILLIS, MAX_LATENCY_MILLIS)
+                val volumeLatency = runCatching { guard.volumeLatencyMillis() }.getOrDefault(latency)
+                    .coerceIn(MIN_LATENCY_MILLIS, MAX_LATENCY_MILLIS)
                 guard.duckForSwitch(true)
                 ducked = guard
-                log("guidance source $SOURCE_CARPLAY_NAVI: music lowered for the switch, output latency ${latency}ms")
+                log("guidance source $SOURCE_CARPLAY_NAVI: music lowered for the switch, " +
+                    "output latency ${latency}ms volume latency ${volumeLatency}ms")
                 val request = Runnable {
                     pendingRequest = null
                     request()
@@ -180,7 +195,7 @@ internal class GuangqiNavigationSource(
                     handler.postDelayed(restore, latency + DSP_SWITCH_MILLIS)
                 }
                 pendingRequest = request
-                handler.postDelayed(request, latency + SWITCH_SLACK_MILLIS)
+                handler.postDelayed(request, volumeLatency + SWITCH_SLACK_MILLIS)
             } else {
                 request()
                 if (held) {
@@ -292,8 +307,23 @@ internal class GuangqiNavigationSource(
         const val DEFAULT_LATENCY_MILLIS = 200L
         private const val MIN_LATENCY_MILLIS = 40L
         private const val MAX_LATENCY_MILLIS = 500L
-        /** After the lowered music has reached the speakers, before the request. */
-        const val SWITCH_SLACK_MILLIS = 30L
+        /**
+         * After the lowered music has reached the speakers, before the request. Covers AudioFlinger's
+         * mix period (about 23 ms here), which the reported latency leaves out.
+         */
+        const val SWITCH_SLACK_MILLIS = 60L
+
+        /**
+         * The output behind the mixer, from a track's `getLatency` (its own buffer plus that output) and
+         * the length of its buffer. The GS5's HAL reports 8 periods of 512 frames, 93 ms. A buffer
+         * length that is missing or does not fit gives the whole latency, the wait used before 0.5.5.3.
+         */
+        fun volumeLatencyMillis(trackLatencyMillis: Long, bufferMillis: Long): Long {
+            val behindMixer = trackLatencyMillis - bufferMillis
+            return if (bufferMillis > 0 && behindMixer > 0) maxOf(behindMixer, MIN_VOLUME_LATENCY_MILLIS)
+                else trackLatencyMillis
+        }
+        private const val MIN_VOLUME_LATENCY_MILLIS = 90L
         /** After the request: the car's fade, its 50 ms wait and its own duck reaching the speakers. */
         const val DSP_SWITCH_MILLIS = 300L
         private const val PREFS = GuangqiGuidanceMusic.PREFS

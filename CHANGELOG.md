@@ -1,3 +1,11 @@
+# DiPlay 0.5.5.3 — 2026-12-26
+
+- Guangqi GS5, guidance through the car's navigation source: the first words of a prompt are no longer dropped. In the 2026-12-25 car log 149 of 152 guidance streams lost their first 0.2 to 0.4 s, and about 0.7 s at each further switch: a prompt waits about 0.9 s for the car's switch while music plays, but its queue kept only 600 ms and dropped the oldest packets. While guidance waits for source 27 the queue now holds up to 3 s, and the delay is taken back out of silences longer than 200 ms (`pausesCutMs` in the audio stats). Self-mixed guidance is unchanged.
+- The wait itself is shorter with music playing. DiPlay lowered its music and waited the whole track latency (500 ms) before asking for the source, but the volume change acts behind the track's buffer; the car's audio HAL reports 93 ms there. It now waits that plus 60 ms, so a prompt should start about 0.55 s after it arrives instead of 0.9 s. The log adds `volume latency` and `heldMs`. To check in the car: no loud burst of music at the start of a prompt.
+- New Guangqi setting, Answer for the disabled stock voice assistant (experimental), 代替已停用的原车语音应答（实验性）, on by default: with WeCarSpeech disabled the stock radio, USB music and voice adapter retried its SDK service about 240 times a minute and flushed the system log. DiPlay now offers that service with empty replies. It is only enabled on this head unit while the assistant is disabled or missing, and it keeps DiPlay's main process running from boot.
+- `diplay.log`: the wired link logs its first 40 frames each way, slow and failed writes, and one count line every 5 s, instead of every frame (75% of the lines before).
+- Not checked in the car yet.
+
 # DiPlay 0.5.5.2 — 2026-12-22
 
 - Guangqi GS5: when the car's media mute is found on at session start or after a call, Siri or guidance, or is switched on while DiPlay runs, a message says that the car's media mute is on, CarPlay has no sound, and one press of a volume key clears it. At most once every 15 s. DiPlay still does not clear the mute itself. Not compiled.

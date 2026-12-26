@@ -126,6 +126,38 @@ class GuangqiNavigationSourceTest {
         assertEquals(listOf("duck", "request 27", "keep music -6 dB", "unduck"), calls)
     }
 
+    @Test fun theRequestWaitsForTheVolumeChangeNotForTheWholeTrackBuffer() {
+        val source = source()
+        val guard = object : GuangqiNavigationSource.SwitchGuard {
+            override fun mediaPlaying() = true
+            override fun duckForSwitch(on: Boolean) { calls += if (on) "duck" else "unduck" }
+            override fun outputLatencyMillis() = 500L
+            override fun volumeLatencyMillis() = 93L
+        }
+        val wait = 93 + GuangqiNavigationSource.SWITCH_SLACK_MILLIS
+        source.onNavigationPcm({ log += it }, guard)
+        ShadowLooper.idleMainLooper()
+        play(source, wait - 1, guard)
+        assertEquals(listOf("duck"), calls)
+        play(source, 1, guard)
+        assertEquals(listOf("duck", "request 27"), calls)
+        // Music comes back when it did before: after the whole output latency.
+        play(source, 500 + GuangqiNavigationSource.DSP_SWITCH_MILLIS - 1, guard)
+        assertFalse("unduck" in calls)
+        play(source, 1, guard)
+        assertTrue("unduck" in calls)
+        assertTrue(log.any { "heldMs=${wait + GuangqiNavigationSource.GATE_SETTLE_MILLIS}" in it })
+    }
+
+    @Test fun theVolumeLatencyLeavesOutTheTrackBuffer() {
+        assertEquals(93L, GuangqiNavigationSource.volumeLatencyMillis(593, 500))
+        // Unreadable or odd buffer lengths keep the whole latency.
+        assertEquals(593L, GuangqiNavigationSource.volumeLatencyMillis(593, 0))
+        assertEquals(400L, GuangqiNavigationSource.volumeLatencyMillis(400, 500))
+        assertEquals("never shorter than the car's output", 90L,
+            GuangqiNavigationSource.volumeLatencyMillis(510, 500))
+    }
+
     @Test fun withoutMusicTheSourceIsRequestedAtOnce() {
         val source = source()
         source.onNavigationPcm({ log += it }, Guard(playing = false, calls = calls))

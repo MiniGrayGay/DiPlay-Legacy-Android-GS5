@@ -63,5 +63,18 @@
             android:name="com.shilapi.xcertplay.orchestration.GuangqiVoiceKeyAnchor"
             android:process=":com.thundersoft.connectivity"
             android:exported="false" />
+        <!--
+            Guangqi: answers the stock apps' voice SDK while the stock assistant is disabled, so they
+            stop retrying every 2 s. Off here; GuangqiSpeechStub enables it at run time. Exported
+            because other apps bind it; every reply is empty.
+        -->
+        <service
+            android:name="com.shilapi.xcertplay.orchestration.GuangqiSpeechStubService"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tencent.wecarspeech.WeCarSpeechSdkService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

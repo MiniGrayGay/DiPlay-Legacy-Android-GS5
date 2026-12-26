@@ -387,6 +387,7 @@ class CarPlayController(
                 GuangqiCarlifeKeys.sessionStarted(appContext, this@CarPlayController, ::debugLog)
                 GuangqiVolumeTakeover.sessionStarted(::debugLog)
                 GuangqiStockMaps.sessionStarted(appContext, ::debugLog)
+                if (GuangqiSpeechStub.supported()) debugLog(GuangqiSpeechStub.describe(appContext))
                 GuangqiStandingMicrophone.sessionStarted(appContext, this@CarPlayController, ::debugLog)
                 runCatching { com.shilapi.xcertplay.media.GuangqiDspWatch.get(appContext) }.getOrNull()
                     ?.sessionStarted { line -> debugLog(line) }
@@ -3448,28 +3449,21 @@ class CarPlayController(
             }
             wiredChain(8, "CarKit service opened")
             debugLog("wired com.apple.carkit.service stream opened")
-            // Lab transport diagnostics: packet headers only, never certificate or challenge data.
-            fun wireSummary(bytes: ByteArray): String {
-                if (bytes.size < 9 || bytes[0].toInt() and 0xff != 0xff ||
-                    bytes[1].toInt() and 0xff != 0x5a) return "bytes=${bytes.size}"
-                fun value(index: Int) = bytes[index].toInt() and 0xff
-                return "bytes=${bytes.size} length=${(value(2) shl 8) or value(3)} " +
-                    "flags=${value(4)} seq=${value(5)} ack=${value(6)} session=${value(7)}"
-            }
             val tracedCarkit = object : com.shilapi.xcertplay.transport.BlockingDuplexByteStream {
                 private val io = ConnectionIoDiagnostics(::connectionDiagnostic)
+                private val linkLog = WiredLinkLog { debugLog(it) }
                 override fun send(data: ByteArray) {
                     val started = System.nanoTime()
                     var result = ConnectionIoDiagnostics.Result.FAILED
                     try {
-                        debugLog("wired link TX begin ${wireSummary(data)}")
+                        linkLog.writeStarted(data)
                         // Bound each TLS write while diagnosing the stalled certificate transfer.
                         for (offset in data.indices step 256) {
                             carkit.send(data.copyOfRange(offset, minOf(offset + 256, data.size)))
                         }
-                        debugLog("wired link TX completed bytes=${data.size}")
                         result = ConnectionIoDiagnostics.Result.COMPLETED
                     } finally {
+                        linkLog.writeEnded(data, result == ConnectionIoDiagnostics.Result.COMPLETED)
                         io.record(ConnectionIoDiagnostics.Operation.WRITE, result, elapsedMillis(started))
                     }
                 }
@@ -3483,14 +3477,14 @@ class CarPlayController(
                                 bytes.isEmpty() -> ConnectionIoDiagnostics.Result.ENDED
                                 else -> ConnectionIoDiagnostics.Result.COMPLETED
                             }
-                            if (bytes != null) debugLog("wired link RX ${wireSummary(bytes)}")
+                            linkLog.read(bytes)
                         }
                     } finally {
                         io.record(ConnectionIoDiagnostics.Operation.READ, result, elapsedMillis(started))
                     }
                 }
                 override fun close() {
-                    try { carkit.close() } finally { io.finish() }
+                    try { carkit.close() } finally { linkLog.finish(); io.finish() }
                 }
             }
             val csm = Iap2Session.open(
