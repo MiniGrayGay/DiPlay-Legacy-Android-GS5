@@ -24,7 +24,8 @@ import android.content.pm.PackageManager
  * - ducking media for announcements (the car ducks, and the guidance music level sets how much);
  * - sharing the live map with other launchers (the stock launchers do not ask for it);
  * - square corners (the clipping it removes needs Android 5, and it drops the safe area);
- * - hiding the map card away from the home screen (needs Usage Access, Android 5).
+ * - hiding the map card away from the home screen (needs Usage Access, Android 5);
+ * - the map card following the dashboard (off only hides the card, which has its own switch).
  *
  * Picture adjustments are hidden while the picture is on a direct SurfaceView, the default here,
  * because they cannot change it.

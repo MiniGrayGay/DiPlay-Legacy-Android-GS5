@@ -1151,7 +1151,7 @@ object AirPlayPersistence {
     }
 
     fun loadCenterMapFollowsDashboard(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        GuangqiHiddenSettings.active(context) || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_CENTER_MAP_FOLLOWS_DASHBOARD, true)
 
     fun saveCenterMapFollowsDashboard(context: Context, enabled: Boolean) {

@@ -1,3 +1,7 @@
+# DiPlay 0.5.5.6 — 2026-12-26
+
+- Guangqi: the setting for the home-screen map card to follow the dashboard is hidden and always on. Off only hid the card, which has its own switch above it.
+
 # DiPlay 0.5.5.5 — 2026-12-26
 
 - Guangqi: turn-by-turn on the cluster no longer needs the cluster map. The car draws the turns itself; with the map off, DiPlay reports navigation ready while a route runs and shows a still placeholder in the middle of the cluster, without a video stream.

@@ -30,7 +30,7 @@ class GuangqiHiddenSettingsTest {
         R.string.settings_call_mic_compatibility, R.string.settings_telephony_downlink_via_music,
         R.string.settings_announcement_duck_media, R.string.launcher_map_sharing,
         R.string.settings_force_square_corners, R.string.center_map_auto_hide,
-        R.string.picture_adjustments,
+        R.string.center_map_follows_dashboard, R.string.picture_adjustments,
     )
     /** Below the map card: whether auto-hide works. Which one shows depends on Usage Access. */
     private val autoHideStatus = listOf(R.string.center_map_auto_hide_active, R.string.center_map_auto_hide_needed)
@@ -59,6 +59,7 @@ class GuangqiHiddenSettingsTest {
         AirPlayPersistence.saveLauncherMapSharing(app, true)
         AirPlayPersistence.saveForceSquareCorners(app, true)
         AirPlayPersistence.saveCenterMapAutoHide(app, false)
+        AirPlayPersistence.saveCenterMapFollowsDashboard(app, false)
     }
 
     @After fun tearDown() {
@@ -75,7 +76,7 @@ class GuangqiHiddenSettingsTest {
         AirPlayPersistence.loadDockBarRefront(app), AirPlayPersistence.loadCallMicCompatibility(app),
         AirPlayPersistence.loadTelephonyDownlinkViaMusic(app), AirPlayPersistence.loadAnnouncementDuckMedia(app),
         AirPlayPersistence.loadLauncherMapSharing(app), AirPlayPersistence.loadForceSquareCorners(app),
-        !AirPlayPersistence.loadCenterMapAutoHide(app),
+        !AirPlayPersistence.loadCenterMapAutoHide(app), !AirPlayPersistence.loadCenterMapFollowsDashboard(app),
     )
 
     /** Every text on the settings pages that hold these options. */
@@ -102,7 +103,7 @@ class GuangqiHiddenSettingsTest {
     @Test fun guangqiHidesTheRowsAndIgnoresWhatWasStored() {
         guangqi()
         assertTrue(GuangqiHiddenSettings.active(app))
-        assertEquals(List(9) { false }, values())
+        assertEquals(List(10) { false }, values())
         val shown = shown()
         (hidden + autoHideStatus).forEach { assertFalse(app.getString(it), shown.has(it)) }
         assertTrue("the rest of the pages is there", shown.has(R.string.call_echo_cancellation))
@@ -131,7 +132,7 @@ class GuangqiHiddenSettingsTest {
 
     @Test fun otherHeadUnitsKeepThem() {
         assertFalse(GuangqiHiddenSettings.active(app))
-        assertEquals(List(9) { true }, values())
+        assertEquals(List(10) { true }, values())
         val shown = shown()
         hidden.forEach { assertTrue(app.getString(it), shown.has(it)) }
         assertTrue(autoHideStatus.any { shown.has(it) })
