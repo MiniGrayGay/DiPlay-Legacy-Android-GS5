@@ -40,7 +40,7 @@ enum class AppTheme(val key: String) {
             nightModeOrNull(context.resources.configuration.uiMode),
             Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) },
             GuangqiHeadlight.lastNight,
-            GuangqiHiddenSettings.active,
+            GuangqiHiddenSettings.active(context),
         )
 
         internal fun resolveDark(

@@ -579,6 +579,9 @@
     <string name="settings_guidance_music_level_description">仅广汽车机。播报时音乐比播报前低多少，按播报前的音量算，媒体音量开多大压低的感觉都一样。车机自己是把音乐压到一个固定音量，加上 iPhone 自己的压低，平常音量下几乎听不见。从下一次播报起生效。</string>
     <string name="settings_volume_takeover">音量键由 DiPlay 接管（实验性）</string>
     <string name="settings_volume_takeover_description">仅广汽车机。DiPlay 运行时，方向盘、面板和旋钮的音量键由 DiPlay 调节车机的媒体音量，导航播报时调节导航音量，并显示 DiPlay 自己的音量条，不再弹出原车音量条。倒车、原车通话和原车语音时仍由车机处理。打开后立即生效。更新 DiPlay 后需重启车机才会用上新版本。</string>
+    <string name="settings_more_options_section">更多选项</string>
+    <string name="settings_more_options">显示更多选项（实验性）</string>
+    <string name="settings_more_options_description">仅广汽车机。列出平时很少要改的选项：CarPlay 程序栏、安全区边距、系统栏、音频采样率、打开设置的手势、车辆按钮、仪表转向提示、原车地图、高效硬件图层渲染和侧边面板。隐藏时，这些选项仍按当前的值生效。默认关，立即生效。</string>
     <string name="settings_speech_stub">代替已停用的原车语音应答（实验性）</string>
     <string name="settings_speech_stub_description">仅广汽车机。原车语音（叮当）停用后，收音机、USB 音乐和语音适配器每 2 秒找它一次，会刷满系统日志。打开：DiPlay 代它给出空应答，它们就不再重试；DiPlay 会从车机开机起一直在后台运行。重新启用原车语音后，DiPlay 下次启动时自动让开。默认开，立即生效。</string>
     <string name="settings_standing_microphone">麦克风常驻（实验性）</string>

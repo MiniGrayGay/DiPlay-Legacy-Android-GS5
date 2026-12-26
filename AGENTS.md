@@ -78,6 +78,11 @@ Each locale MUST use its existing form: `(experimental)`, `（实验性）`.
    That form renders as a setting row with the value and a chevron, and Search indexes the title.
 8. When you move a control between categories, update `AdaptiveSettingsUiTest.settingsLiveWhereDriversLookForThem`.
 
+### Hidden on Guangqi
+
+`GuangqiHiddenSettings` lists what Guangqi units do not show. A row that is no use there gets `if (!GuangqiHiddenSettings.active(this))`, and its loader returns the default there.
+A row that works but is rarely changed gets `if (moreOptionsShown())`; its stored value still applies.
+
 ### Overview
 
 Overview holds the connection status, links to the categories, quick settings, About and Language.

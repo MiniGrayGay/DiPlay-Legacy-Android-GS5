@@ -21,7 +21,6 @@ object GuangqiStandingMicrophone {
     private const val PREFS = "guangqi_standing_microphone"
     private const val KEY_ENABLED = "enabled"
     private const val CALL_PREFS = "xcertplay_airplay"
-    private const val KEY_CALL_MIC_COMPATIBILITY = "call_mic_compatibility"
 
     private val lock = Any()
     private var owner: Any? = null
@@ -103,12 +102,11 @@ object GuangqiStandingMicrophone {
         end(held)
     }
 
-    /** As a per-stream call microphone: MIC when VOICE_COMMUNICATION is silent or the driver chose it. */
+    /** As a per-stream call microphone: MIC when VOICE_COMMUNICATION is silent. */
     private fun callsUseMic(app: Context): Boolean {
         val prefs = app.getSharedPreferences(CALL_PREFS, Context.MODE_PRIVATE)
         return MicrophoneUplink.voiceCommunicationSilentBroken ||
-            prefs.getBoolean(MicrophoneUplink.KEY_VOICE_COMMUNICATION_SILENT, false) ||
-            prefs.getBoolean(KEY_CALL_MIC_COMPATIBILITY, false)
+            prefs.getBoolean(MicrophoneUplink.KEY_VOICE_COMMUNICATION_SILENT, false)
     }
 
     private fun report(message: String) {

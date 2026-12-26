@@ -711,7 +711,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var nightModeDiagnosticSource = ThemeModeDiagnostics.Source.CARPLAY_MODE
     private val nightModeController by lazy {
         CarPlayNightModeController(
-            light = if (GuangqiHiddenSettings.active) GuangqiHeadlight else AndroidAmbientLight(this),
+            light = if (GuangqiHiddenSettings.active(this)) GuangqiHeadlight else AndroidAmbientLight(this),
             scheduler = MainThreadNightModeScheduler(),
             initialNight = darkMode,
             onNightChanged = { night ->

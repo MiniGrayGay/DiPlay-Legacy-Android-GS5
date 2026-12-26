@@ -1,3 +1,9 @@
+# DiPlay 0.5.5.4 — 2026-12-26
+
+- Guangqi head units: ten more settings that are no use there are hidden: HEVC, picture adjustments (while the direct SurfaceView, the default there, is on), square corners, hiding the map card away from the home screen, the reverse cold start, re-fronting for a dock bar, the call microphone compatibility mode, the call downlink on the music stream, ducking media for announcements, and map sharing with other launchers. Except for picture adjustments these also run at their defaults there, whatever was stored, because they can no longer be switched off.
+- New Guangqi setting in Advanced, Show more options (experimental), 显示更多选项（实验性）, off by default. While off, these rows are hidden and keep their current values: CarPlay dock, safe-area insets, system bars, audio sample rate, settings-gesture fingers, car button, cluster turn guidance, stock maps, direct hardware rendering and the side panel. The Vehicle page holds only such rows, so it is hidden with them.
+- Settings now recognise a Guangqi unit by its own settings app, `com.gaei.settings`, which the Android 4.4.2 (GS5) and 6.0.1 (GS4) firmware both have. Features that call the car's framework classes still test for those classes.
+
 # DiPlay 0.5.5.3 — 2026-12-26
 
 - Guangqi GS5, guidance through the car's navigation source: the first words of a prompt are no longer dropped. In the 2026-12-25 car log 149 of 152 guidance streams lost their first 0.2 to 0.4 s, and about 0.7 s at each further switch: a prompt waits about 0.9 s for the car's switch while music plays, but its queue kept only 600 ms and dropped the oldest packets. While guidance waits for source 27 the queue now holds up to 3 s, and the delay is taken back out of silences longer than 200 ms (`pausesCutMs` in the audio stats). Self-mixed guidance is unchanged.

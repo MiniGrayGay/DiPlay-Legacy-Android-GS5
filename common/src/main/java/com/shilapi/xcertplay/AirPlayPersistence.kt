@@ -67,7 +67,7 @@ object AirPlayPersistence {
     fun sanitizeAudioSampleRate(rate: Int): Int =
         if (rate == AUDIO_SAMPLE_RATE_44100) AUDIO_SAMPLE_RATE_44100 else AUDIO_SAMPLE_RATE_48000
 
-    fun loadAudioSampleRate(context: Context): Int = loadAudioSampleRate(context, GuangqiHiddenSettings.active)
+    fun loadAudioSampleRate(context: Context): Int = loadAudioSampleRate(context, GuangqiHiddenSettings.active(context))
 
     /**
      * Guangqi GS5: 44.1 kHz until the driver picks a rate. Its primary output
@@ -201,6 +201,7 @@ object AirPlayPersistence {
     private const val KEY_HIDE_BOTTOM_BAR = "hide_bottom_bar"
     private const val KEY_DOCK_AUTO_HIDE = "dock_auto_hide"
     private const val KEY_FORCE_SQUARE_CORNERS = "force_square_corners"
+    private const val KEY_GUANGQI_MORE_OPTIONS = "guangqi_more_options"
     private const val KEY_SAFE_AREA_DRAW_OUTSIDE = "safe_area_draw_outside"
     private const val KEY_ADAPT_PIP_RESOLUTION = "adapt_pip_resolution"
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
@@ -270,7 +271,7 @@ object AirPlayPersistence {
     }
 
     fun loadHevcEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        !GuangqiHiddenSettings.active(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_HEVC_ENABLED, false)
 
     fun saveUiScalePercent(context: Context, percent: Int) {
@@ -353,6 +354,7 @@ object AirPlayPersistence {
 
     /** Issue #315: legacy-chip reverse cold start; default on for legacy head units, takes effect on the next reverse. */
     fun loadLegacyReverseColdStart(context: Context): Boolean {
+        if (GuangqiHiddenSettings.active(context)) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.contains(KEY_LEGACY_REVERSE_COLD_START)) {
             return prefs.getBoolean(KEY_LEGACY_REVERSE_COLD_START, false)
@@ -730,7 +732,7 @@ object AirPlayPersistence {
             .putInt(KEY_AMBIENT_LUX_THRESHOLD, threshold.lux).apply()
     }
 
-    fun loadCarPlayNightMode(context: Context): CarPlayNightMode = GuangqiHiddenSettings.nightMode(CarPlayNightMode.fromKey(
+    fun loadCarPlayNightMode(context: Context): CarPlayNightMode = GuangqiHiddenSettings.nightMode(context, CarPlayNightMode.fromKey(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARPLAY_NIGHT_MODE, null),
     ))
 
@@ -857,7 +859,8 @@ object AirPlayPersistence {
 
     /** Issue #343-Q1: route the call downlink through the music stream (Advanced, experimental). */
     fun loadTelephonyDownlinkViaMusic(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TELEPHONY_DOWNLINK_VIA_MUSIC, false)
+        !GuangqiHiddenSettings.active(context) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TELEPHONY_DOWNLINK_VIA_MUSIC, false)
 
     fun saveTelephonyDownlinkViaMusic(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_TELEPHONY_DOWNLINK_VIA_MUSIC, enabled).apply()
@@ -865,7 +868,8 @@ object AirPlayPersistence {
 
     /** Issue #364: duck media while announcement audio flows (Advanced, experimental). */
     fun loadAnnouncementDuckMedia(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ANNOUNCEMENT_DUCK_MEDIA, false)
+        !GuangqiHiddenSettings.active(context) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ANNOUNCEMENT_DUCK_MEDIA, false)
 
     fun saveAnnouncementDuckMedia(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ANNOUNCEMENT_DUCK_MEDIA, enabled).apply()
@@ -873,7 +877,8 @@ object AirPlayPersistence {
 
     /** Issue #363: re-front the task to dismiss a launcher dock bar (experimental display). */
     fun loadDockBarRefront(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DOCK_BAR_REFRONT, false)
+        !GuangqiHiddenSettings.active(context) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DOCK_BAR_REFRONT, false)
 
     fun saveDockBarRefront(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DOCK_BAR_REFRONT, enabled).apply()
@@ -959,6 +964,7 @@ object AirPlayPersistence {
 
     /** Compatibility microphone mode for calls on Allwinner / custom ROM head units; applies at reconnect. */
     fun loadCallMicCompatibility(context: Context): Boolean {
+        if (GuangqiHiddenSettings.active(context)) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.contains(KEY_CALL_MIC_COMPATIBILITY)) {
             return prefs.getBoolean(KEY_CALL_MIC_COMPATIBILITY, false)
@@ -1079,7 +1085,8 @@ object AirPlayPersistence {
 
     /** Automatically hide the floating card when non-launcher apps are in the foreground. */
     fun loadCenterMapAutoHide(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CENTER_MAP_AUTO_HIDE, true)
+        GuangqiHiddenSettings.active(context) ||
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CENTER_MAP_AUTO_HIDE, true)
 
     fun saveCenterMapAutoHide(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_CENTER_MAP_AUTO_HIDE, enabled).apply()
@@ -1087,7 +1094,8 @@ object AirPlayPersistence {
 
     /** Other launchers may show the live dashboard map in their own screen (MapEmbedService). */
     fun loadLauncherMapSharing(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LAUNCHER_MAP_SHARING, false)
+        !GuangqiHiddenSettings.active(context) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LAUNCHER_MAP_SHARING, false)
 
     fun saveLauncherMapSharing(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_LAUNCHER_MAP_SHARING, enabled).apply()
@@ -1325,8 +1333,17 @@ object AirPlayPersistence {
             .apply()
     }
 
+    /** Guangqi units: list the options that rarely need changing there. Only the rows; the values always apply. */
+    fun loadGuangqiMoreOptions(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GUANGQI_MORE_OPTIONS, false)
+
+    fun saveGuangqiMoreOptions(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GUANGQI_MORE_OPTIONS, enabled).apply()
+    }
+
     fun loadForceSquareCorners(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        !GuangqiHiddenSettings.active(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_FORCE_SQUARE_CORNERS, false)
 
     fun saveForceSquareCorners(context: Context, enabled: Boolean) {
