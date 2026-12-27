@@ -1,3 +1,15 @@
+# DiPlay 0.5.5.9 — 2026-12-27
+
+- Guangqi GS5, Keep the microphone open (experimental) on: self-mixed guidance is louder and clean. It was too quiet in the car: prompts from the iPhone peak at about -3 dBFS, so most of the +5 to +9 dB that DiPlay put on them was taken back by the limiter. DiPlay now raises the car's main volume for the prompt instead, to the step that gives it the loudness of the car's own navigation mode, lowers its music, calls and Siri by the same dB, and puts both back afterwards. The car stays in its media mode. With media 7 and navigation 16 a prompt is about 2.7 dB louder than in 0.5.5.8, with nothing cut.
+- The driver's media volume is not changed or saved, and no volume bar shows for the raise. It ends at once when DiPlay stops, when reversing, and when the car changes to a call or another source.
+- A volume key during a self-mixed prompt sets the navigation volume and shows its bar, as in the car's own navigation mode; the running prompt follows.
+- With the car's media muted a prompt is heard, as the car's own guidance is: DiPlay keeps CarPlay's music silent itself, and the mute stays on.
+- Where the volume cannot be raised (DiPlay takes the volume keys is off, reversing, USB music or CarLife is playing) the prompt is still raised in PCM, with a new limiter that looks 5 ms ahead: in speech samples +8.9 dB comes out as +8.1 dB instead of +6.2 dB, with far less distortion.
+- With media above 20 a prompt is no longer lowered below the car's own navigation mode.
+- **Restart the head unit once after installing**: the volume hook in the system process is new (v4). Until then prompts are raised in PCM.
+- `diplay.log`: `guidance mix: … car level 7 → 12 (-23 dB), other sound -10 dB, gain -1.1 dB`, then `car level back to 7`; the audio stats add `raise/cutDb`.
+- Not compiled with Gradle or checked in the car yet.
+
 # DiPlay 0.5.5.8 — 2026-12-27
 
 - Guangqi GS5: the centre screen loses every sixth frame to the cluster instead of every third, for the placeholder, the cluster map, media and phone alike. DiPlay writes the ROM's own `persist.sys.ratio` (default 2) as 5, only if it is not set yet. **Restart the head unit once after installing**: SurfaceFlinger reads it only at start. The value stays when DiPlay is removed; `setprop persist.sys.ratio 2` as root and a restart undo it.
