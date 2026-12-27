@@ -1,3 +1,10 @@
+# DiPlay 0.5.5.7 — 2026-12-27
+
+- Guangqi GS5, cluster map off with turn-by-turn on: the still placeholder no longer makes the centre screen stutter. The car's SurfaceFlinger drops the centre screen's frame in every third round while the cluster's picture channel is open, whether the cluster changes or not. Two seconds after the cluster shows navigation DiPlay closes that channel, and opens it again when the cluster goes to media or phone, or when the route ends. To check in the car: the placeholder stays, the media and phone pages still update. The cluster map itself is unchanged.
+- Wired: a frame from the iPhone before it accepts ours no longer counts as a broken link. In the 2026-12-22 and 2026-12-27 car logs all 5 such starts were given up after about 8 s and reconnected. DiPlay now waits up to 25 s for the first accepted frame without resetting the interface.
+- Wired: iAP2, location included, no longer stands still while that first frame waits.
+- Not checked in the car yet.
+
 # DiPlay 0.5.5.6 — 2026-12-26
 
 - Guangqi: the setting for the home-screen map card to follow the dashboard is hidden and always on. Off only hid the card, which has its own switch above it.

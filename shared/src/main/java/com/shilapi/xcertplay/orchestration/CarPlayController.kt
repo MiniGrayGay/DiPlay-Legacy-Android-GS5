@@ -3554,7 +3554,13 @@ class CarPlayController(
                     // the chain, re-send the NA, or clear wiredTcpArrived.
                     if (message == "iap2 tx=0x4301 carplay-start-session") {
                         wiredChain(14, "iAP2 StartSession (0x4301) sent; waiting for iPhone mDNS/TCP")
-                        vpnService?.sendUnsolicitedNeighborAdvertisement(force = true)
+                        // Not on this thread: the write waits for the phone to accept bulk-out, which can
+                        // take over 10 s, and iAP2 (location included) would stand still meanwhile.
+                        vpnService?.let { service ->
+                            Thread({
+                                runCatching { service.sendUnsolicitedNeighborAdvertisement(force = true) }
+                            }, "ncm-start-na").apply { isDaemon = true }.start()
+                        }
                         // Issue #95: arm the first-TCP watchdog 鈥?a new StartSession means any
                         // previous session no longer counts.
                         // Issue #208: do NOT reset if a session is already active (e.g. iPhone

@@ -72,6 +72,7 @@ class NcmUsbBridge internal constructor(
     private var firstWriteAttemptNs = 0L
     private var firstWriteFailures = 0
     private var firstWriteReported = false
+    private var reportedEarlyInbound = false
 
     // Throughput timing for diagnostic reports. Read-side values are only touched by the reader
     // thread (under readLock); write-side values are guarded by perfLock.
@@ -235,7 +236,22 @@ class NcmUsbBridge internal constructor(
                 }
                 return@synchronized
             }
-            // The phone only sends once its data path is up, so from here a run of failures means bulk
+            // A frame from the phone does not mean it accepts ours yet. Resetting the interface or
+            // reconnecting now only restarts the wait; see BulkOutFailurePolicy.
+            if (!firstWriteReported) {
+                loggedWriteTimeout = true
+                val waitedMs = (System.nanoTime() - firstWriteAttemptNs) / NANOS_PER_MILLISECOND
+                if (!reportedEarlyInbound) {
+                    reportedEarlyInbound = true
+                    onDiagnostic("ncm phone sends but accepts no bulk-out yet; waiting without a reset " +
+                        "waitedMs=$waitedMs failed=$firstWriteFailures inAgoMs=$bulkInSuccessAgoMs")
+                }
+                if (BulkOutFailurePolicy.giveUpFirstWrite(waitedMs)) {
+                    throw failSession("NCM phone accepted no bulk-out within ${waitedMs}ms failures=$firstWriteFailures")
+                }
+                return@synchronized
+            }
+            // The data path has worked both ways, so from here a run of failures means bulk
             // OUT alone is gone: inbound video keeps arriving while touch, return audio and TCP ACKs
             // are dropped, and the user watches a frozen screen with no error. Android reports a NAK,
             // a timeout and a latched endpoint halt with the same failed result, and a halt stays
@@ -779,7 +795,7 @@ class NcmUsbBridge internal constructor(
     }
 
     private fun enqueueFrame(frame: ByteArray) {
-        // Marks the point the phone's data path is up; the write side keys its failure policy off it.
+        // The phone sends; the write side keys its failure policy off this and its first completed write.
         inboundFrameSeen = true
         if (frames.size >= MAX_QUEUED_FRAMES || queuedBytes + frame.size > MAX_QUEUED_BYTES) {
             throw failSession("NCM frame queue exceeded its bounds")

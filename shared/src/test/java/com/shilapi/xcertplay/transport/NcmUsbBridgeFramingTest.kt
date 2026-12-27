@@ -212,6 +212,32 @@ class NcmUsbBridgeFramingTest {
         }
     }
 
+    @Test fun anEarlyInboundFrameDoesNotStartTheFailureLadder() {
+        NcmFramingReplay.chunks.add(Ntb16Codec.build(smallFrame, 1))
+        NcmFramingReplay.acceptWrites = false
+        val diagnostics = withBridge { ncm ->
+            ncm.recv(50)
+            repeat(6) { ncm.send(smallFrame, 50) }
+            NcmFramingReplay.acceptWrites = true
+            ncm.send(smallFrame, 50)
+        }
+        assertEquals(1, diagnostics.count { it.startsWith("ncm phone sends but accepts no bulk-out yet") })
+        assertEquals(1, diagnostics.count { it.startsWith("ncm first bulk-out completed") })
+        assertTrue(diagnostics.toString(), diagnostics.none { it.contains("recovery") || it.contains("bulk-out failed") })
+    }
+
+    @Test fun afterTheFirstWriteTheFailureLadderStillRuns() {
+        NcmFramingReplay.chunks.add(Ntb16Codec.build(smallFrame, 1))
+        val diagnostics = withBridge { ncm ->
+            ncm.recv(50)
+            ncm.send(smallFrame, 50)
+            NcmFramingReplay.acceptWrites = false
+            repeat(2) { ncm.send(smallFrame, 50) }
+        }
+        assertTrue(diagnostics.toString(), diagnostics.any { it.startsWith("ncm bulk-out failed 1/") })
+        assertTrue(diagnostics.toString(), diagnostics.any { it.contains("recovery") })
+    }
+
     @Test fun aRefusedConcurrentReadFallsBackToOneRequest() {
         NcmFramingReplay.refuseWhenPending = 1
         repeat(3) { NcmFramingReplay.chunks.add(Ntb16Codec.build(byteArrayOf(it.toByte(), 9), it)) }
@@ -279,9 +305,10 @@ object NcmFramingReplay {
     var maxPending = 0
     /** Refuse queue() while this many reads are already pending (null = never). */
     var refuseWhenPending: Int? = null
+    var acceptWrites = true
     fun reset() {
         chunks.clear(); pending.clear(); cancelled.clear()
-        completions = 0; maxPending = 0; refuseWhenPending = null
+        completions = 0; maxPending = 0; refuseWhenPending = null; acceptWrites = true
     }
 }
 
@@ -307,6 +334,10 @@ class NcmFramingRequestShadow {
 
 @Implements(UsbDeviceConnection::class)
 class NcmFramingConnectionShadow {
+    @Implementation fun bulkTransfer(endpoint: UsbEndpoint, buffer: ByteArray, offset: Int, length: Int, timeout: Int) =
+        if (NcmFramingReplay.acceptWrites) length else -1
+    @Implementation fun bulkTransfer(endpoint: UsbEndpoint, buffer: ByteArray, length: Int, timeout: Int) =
+        if (NcmFramingReplay.acceptWrites) length else -1
     @Implementation fun requestWait(timeoutMillis: Long): UsbRequest {
         NcmFramingReplay.cancelled.pollFirst()?.let { return it }
         if (NcmFramingReplay.chunks.isEmpty()) throw TimeoutException()

@@ -32,6 +32,11 @@ class BulkOutFailurePolicyTest {
         assertEquals(BulkOutFailurePolicy.MAX_FAILURES, giveUpAt(1).first)
     }
 
+    @Test fun theFirstWriteOutlastsTheSlowestStartSeen() {
+        assertFalse(BulkOutFailurePolicy.giveUpFirstWrite(16_100))
+        assertTrue(BulkOutFailurePolicy.giveUpFirstWrite(25_000))
+    }
+
     @Test fun clearHaltOnlyOncePerRun() {
         assertTrue(BulkOutFailurePolicy.clearHalt(1))
         (2..25).forEach { assertFalse(BulkOutFailurePolicy.clearHalt(it)) }
