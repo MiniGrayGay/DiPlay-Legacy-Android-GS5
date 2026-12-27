@@ -29,7 +29,8 @@ import java.util.Iterator;
  *
  * <p>Nothing here outlives a prompt. Level and mute go back when DiPlay releases them, when its
  * process dies, when it gives no sign of life for {@link Hold#EXPIRY_MILLIS}, and as soon as the car
- * leaves media mode or reverses. Like {@link GuangqiVolumeHook} this is Java in the main dex, and
+ * leaves media mode or reverses. A call into the car that fails ends the hold as well, and what could
+ * not be put back is tried again. Like {@link GuangqiVolumeHook} this is Java in the main dex, and
  * nothing it throws may reach system_server.
  */
 public final class GuangqiPromptLevel extends Binder {
@@ -145,7 +146,7 @@ public final class GuangqiPromptLevel extends Binder {
                     reply.writeNoException();
                     reply.writeInt(held ? 1 : 0);
                 }
-                return true;
+                // The step below also starts the watch again, should it ever have stopped.
             } else {
                 long delay = data.readLong();
                 synchronized (hold) {
@@ -208,23 +209,28 @@ public final class GuangqiPromptLevel extends Binder {
                 if (who != token) return;
                 token = null;
                 death = null;
-                hold.drop("DiPlay died");
+                hold.drop("DiPlay died", now());
                 hold.takeLost();
             }
-            Log.i(TAG, "DiPlay died during a prompt; level put back");
+            Log.i(TAG, "DiPlay died during a prompt; the car's level goes back");
         } catch (Throwable error) {
-            Log.w(TAG, "could not put the level back", error);
+            Log.w(TAG, "could not end the hold", error);
         }
+        // Tries again what could not be put back.
+        step();
     }
 
     private void step() {
         IBinder holder = null;
         String lost = null;
         Boolean muted = null;
-        long next = -1;
+        Throwable failure = null;
+        // Whatever happens here, the watch goes on until the hold says that nothing is left to do.
+        long next = Hold.WATCH_MILLIS;
         try {
             synchronized (hold) {
                 next = hold.step(now());
+                failure = hold.takeFailure();
                 holder = token;
                 muted = hold.takeMuteChange();
                 lost = hold.takeLost();
@@ -232,6 +238,10 @@ public final class GuangqiPromptLevel extends Binder {
             }
         } catch (Throwable error) {
             Log.w(TAG, "step failed", error);
+        }
+        if (failure != null) {
+            Log.w(TAG, next >= 0 ? "a call into the car failed; trying again in " + next + " ms"
+                : "a call into the car failed", failure);
         }
         if (lost != null) tell(holder, TELL_LOST, lost, 0);
         else if (muted != null) tell(holder, TELL_MUTE, "", muted ? 1 : 0);
@@ -271,6 +281,10 @@ public final class GuangqiPromptLevel extends Binder {
         static final long EXPIRY_MILLIS = 5_000L;
         /** How often the car is looked at while the level stands still. */
         static final long WATCH_MILLIS = 200L;
+        /** Putting back what a failed call left: tries, and the first wait between them, which doubles. */
+        static final int TRIES = 8;
+        static final long RETRY_MILLIS = 50L;
+        private static final long LONGEST_RETRY_MILLIS = 2_000L;
         /** A target that means the driver's own level, whatever it is by then. */
         private static final int OWN = -1;
 
@@ -296,6 +310,17 @@ public final class GuangqiPromptLevel extends Binder {
         private long openAt;
         private long openDelay;
 
+        /**
+         * The car may not be at its own level, or its muted channel may be open. Set before the call
+         * that does it, since a call that fails may still have been carried out, and cleared only once
+         * the car is known to be back.
+         */
+        private boolean owesLevel;
+        private boolean owesClose;
+        private int tries;
+        private long retryAt;
+        private Throwable failure;
+
         Hold(Car car) {
             this.car = car;
         }
@@ -319,6 +344,13 @@ public final class GuangqiPromptLevel extends Binder {
             return reason;
         }
 
+        /** The last call into the car that failed, once. */
+        Throwable takeFailure() {
+            Throwable error = failure;
+            failure = null;
+            return error;
+        }
+
         /** The new state when the driver muted or unmuted during the hold, once; null otherwise. */
         Boolean takeMuteChange() {
             if (!muteChanged) return null;
@@ -330,13 +362,27 @@ public final class GuangqiPromptLevel extends Binder {
          * Goes to {@code wanted} from {@code now + delay} on, never below the driver's own level.
          * Returns why not, or null.
          */
-        String hold(int wanted, long delay, long stepMillis, long now) throws Exception {
+        String hold(int wanted, long delay, long stepMillis, long now) {
+            try {
+                return take(wanted, delay, stepMillis, now);
+            } catch (Throwable error) {
+                return fail(error, now);
+            }
+        }
+
+        private String take(int wanted, long delay, long stepMillis, long now) throws Exception {
             String refusal = car.refusal();
             if (refusal != null) {
-                if (held) drop(refusal);
+                if (held) drop(refusal, now);
                 return refusal;
             }
             if (!active) {
+                if (owesLevel || owesClose) {
+                    // Still not back from the last prompt: that first, and no raise on top of it.
+                    tries = 0;
+                    retryAt = now;
+                    if (putBack(now) >= 0) return "the car's level could not be put back";
+                }
                 own = car.ownLevel();
                 level = own;
                 target = OWN;
@@ -368,11 +414,9 @@ public final class GuangqiPromptLevel extends Binder {
             from(now + Math.max(0L, delay), OWN);
         }
 
-        /** Ends the hold; the mute and the driver's own level are back at once. */
-        void drop(String reason) throws Exception {
+        /** Ends the hold; the mute and the driver's own level are back at once, or as soon as the car lets them. */
+        void drop(String reason, long now) {
             if (held) lost = reason;
-            boolean raised = active && level != own;
-            boolean open = opened;
             held = false;
             active = false;
             opened = false;
@@ -380,11 +424,66 @@ public final class GuangqiPromptLevel extends Binder {
             later.clear();
             target = OWN;
             level = own;
-            try {
-                if (open) car.close();
-            } finally {
-                if (raised) car.putBack(own);
+            tries = 0;
+            retryAt = now;
+            putBack(now);
+        }
+
+        /** A call into the car failed: the hold is over. Returns the reason. */
+        private String fail(Throwable error, long now) {
+            failure = error;
+            String reason = "car call failed: " + error;
+            drop(reason, now);
+            return reason;
+        }
+
+        /**
+         * Puts back what is owed when it is time to; returns when to come again in ms, -1 when nothing
+         * is owed or it was tried {@link #TRIES} times. What is owed even then waits for the next prompt.
+         */
+        private long putBack(long now) {
+            if (!owesLevel && !owesClose || tries >= TRIES) return -1;
+            if (now < retryAt) return retryAt - now;
+            tries++;
+            // Each on its own: one that fails must not keep the other from going back.
+            if (owesClose) {
+                try {
+                    car.close();
+                    owesClose = false;
+                } catch (Throwable error) {
+                    failure = error;
+                }
             }
+            if (owesLevel) {
+                try {
+                    // The driver may have moved it since.
+                    own = car.ownLevel();
+                } catch (Throwable error) {
+                    failure = error;
+                }
+                try {
+                    car.putBack(own);
+                    owesLevel = false;
+                } catch (Throwable error) {
+                    failure = error;
+                }
+            }
+            if (!owesLevel && !owesClose || tries >= TRIES) return -1;
+            retryAt = now + Math.min(LONGEST_RETRY_MILLIS, RETRY_MILLIS << (tries - 1));
+            return retryAt - now;
+        }
+
+        /** Sets the main volume; false, with nothing done, when the car no longer lets it. */
+        private boolean move(int to) throws Exception {
+            boolean before = owesLevel;
+            owesLevel = true;
+            if (!car.set(to)) {
+                owesLevel = before;
+                return false;
+            }
+            level = to;
+            owesLevel = to != own;
+            return true;
         }
 
         /** The newest target wins from its time on; older ones that would come after it are dropped. */
@@ -396,8 +495,19 @@ public final class GuangqiPromptLevel extends Binder {
         }
 
         /** Does what is due; returns when to come again in ms, or -1 when nothing is left to do. */
-        long step(long now) throws Exception {
-            if (!active) return -1;
+        long step(long now) {
+            if (active) {
+                try {
+                    long next = advance(now);
+                    if (active) return next;
+                } catch (Throwable error) {
+                    fail(error, now);
+                }
+            }
+            return putBack(now);
+        }
+
+        private long advance(long now) throws Exception {
             int carLevel = car.ownLevel();
             // The car has just set a level of its own: the driver's slider, the speed, or an unmute.
             boolean rewritten = carLevel != own;
@@ -406,35 +516,41 @@ public final class GuangqiPromptLevel extends Binder {
             if (refusal == null && held && now >= expiresAt) refusal = "no sign of life from DiPlay";
             if (refusal != null) {
                 // Whoever holds it is told; a release that was still on its way down is just finished.
-                drop(refusal);
+                drop(refusal, now);
                 return -1;
             }
             if (car.muted() != muted) {
+                // The driver's own press has just closed or opened the channel for good.
                 muted = !muted;
                 opened = false;
+                owesClose = false;
                 muteChanged = true;
                 if (muted) openAt = now + openDelay; else rewritten = true;
             }
             if (rewritten) {
                 level = held ? Math.max(level, own) : own;
-                if (level != own && !car.set(level)) return 0;
+                if (level == own) owesLevel = false; else if (!move(level)) return 0;
             }
             while (!later.isEmpty() && later.peekFirst()[0] <= now) target = (int) later.pollFirst()[1];
             if (target == OWN && opened) {
                 car.close();
                 opened = false;
+                owesClose = false;
             }
             int goal = target == OWN ? own : Math.max(target, own);
             boolean silent = muted && !opened;
             if (level != goal && (silent || now >= nextStepAt)) {
                 // Nobody hears a closed channel move, so it goes there in one.
                 int next = silent ? goal : level + (goal > level ? 1 : -1);
-                if (!car.set(next)) return 0;
-                level = next;
+                if (!move(next)) return 0;
                 nextStepAt = now + stepMillis;
             }
             if (silent && held && target != OWN && now >= openAt) {
-                if (!car.open()) return 0;
+                owesClose = true;
+                if (!car.open()) {
+                    owesClose = false;
+                    return 0;
+                }
                 opened = true;
             }
             if (level != goal) return Math.max(1L, nextStepAt - now);

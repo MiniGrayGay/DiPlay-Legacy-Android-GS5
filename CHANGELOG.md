@@ -1,7 +1,7 @@
 # DiPlay 0.5.5.9 — 2026-12-27
 
 - Guangqi GS5, Keep the microphone open (experimental) on: self-mixed guidance is louder and clean. It was too quiet in the car: prompts from the iPhone peak at about -3 dBFS, so most of the +5 to +9 dB that DiPlay put on them was taken back by the limiter. DiPlay now raises the car's main volume for the prompt instead, to the step that gives it the loudness of the car's own navigation mode, lowers its music, calls and Siri by the same dB, and puts both back afterwards. The car stays in its media mode. With media 7 and navigation 16 a prompt is about 2.7 dB louder than in 0.5.5.8, with nothing cut.
-- The driver's media volume is not changed or saved, and no volume bar shows for the raise. It ends at once when DiPlay stops, when reversing, and when the car changes to a call or another source.
+- The driver's media volume is not changed or saved, and no volume bar shows for the raise. It ends at once when DiPlay stops, when reversing, and when the car changes to a call or another source; if a call to the DSP fails, putting the level and the mute back is tried again for about 5 s.
 - A volume key during a self-mixed prompt sets the navigation volume and shows its bar, as in the car's own navigation mode; the running prompt follows.
 - With the car's media muted a prompt is heard, as the car's own guidance is: DiPlay keeps CarPlay's music silent itself, and the mute stays on.
 - Where the volume cannot be raised (DiPlay takes the volume keys is off, reversing, USB music or CarLife is playing) the prompt is still raised in PCM, with a new limiter that looks 5 ms ahead: in speech samples +8.9 dB comes out as +8.1 dB instead of +6.2 dB, with far less distortion.

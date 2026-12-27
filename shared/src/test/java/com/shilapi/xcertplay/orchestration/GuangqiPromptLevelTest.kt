@@ -35,18 +35,45 @@ class GuangqiPromptLevelTest {
         var muted = false
         var channelOpen = true
         val moves = mutableListOf<Pair<Long, Int>>()
-        override fun refusal() = refusal
+        /** How often each call still fails. A failed raise is carried out all the same, the worst case. */
+        val failures = mutableMapOf<String, Int>()
+        val failed = mutableListOf<Pair<Long, String>>()
+        private fun fail(call: String) {
+            val left = failures[call] ?: 0
+            if (left == 0) return
+            failures[call] = left - 1
+            failed += now to call
+            throw IllegalStateException("$call failed")
+        }
+        override fun refusal(): String? {
+            fail("refusal")
+            return refusal
+        }
         override fun ownLevel() = own
         override fun set(level: Int): Boolean {
             if (refusal != null) return false
+            // Down, a failed call leaves the level where it is: louder than it should be, either way.
+            if (level > dsp) dsp = level
+            fail("set")
             dsp = level
             moves += now to level
             return true
         }
-        override fun putBack(ownLevel: Int) { dsp = ownLevel }
+        override fun putBack(ownLevel: Int) {
+            fail("putBack")
+            dsp = ownLevel
+        }
         override fun muted() = muted
-        override fun open(): Boolean = (refusal == null && muted).also { if (it) channelOpen = true }
-        override fun close() { if (muted) channelOpen = false }
+        override fun open(): Boolean {
+            if (refusal != null || !muted) return false
+            channelOpen = true
+            fail("open")
+            return true
+        }
+        override fun close() {
+            fail("close")
+            if (muted) channelOpen = false
+        }
         fun mute(on: Boolean) {
             muted = on
             channelOpen = !on
@@ -172,7 +199,7 @@ class GuangqiPromptLevelTest {
     @Test fun aDeadDiPlayLosesTheLevelAtOnce() {
         hold(12)
         run(400)
-        hold.drop("DiPlay died")
+        hold.drop("DiPlay died", now)
         assertEquals(7, car.dsp)
         run(100)
         assertEquals(-1L, due)
@@ -249,7 +276,7 @@ class GuangqiPromptLevelTest {
         car.mute(true)
         hold(12)
         run(300)
-        hold.drop("DiPlay died")
+        hold.drop("DiPlay died", now)
         assertFalse(car.channelOpen)
         assertEquals(7, car.dsp)
 
@@ -309,6 +336,114 @@ class GuangqiPromptLevelTest {
         assertEquals(7, car.dsp)
     }
 
+    /** Nothing raised, nothing open, nothing left to do. */
+    private fun assertBack() {
+        assertEquals(car.own, car.dsp)
+        assertEquals(!car.muted, car.channelOpen)
+        assertFalse(hold.held())
+        assertEquals("the worker rests", -1L, due)
+    }
+
+    @Test fun aRaiseThatFailsHalfWayEndsTheHoldAndPutsTheLevelBack() {
+        hold(12)
+        run(180)
+        assertTrue(car.dsp > 7)
+        car.failures["set"] = 1
+        run(100)
+        assertBack()
+        assertEquals("car call failed: java.lang.IllegalStateException: set failed", hold.takeLost())
+        assertEquals("set failed", hold.takeFailure()!!.message)
+        // The next prompt is raised again.
+        assertNull(hold(12))
+        run(400)
+        assertEquals(12, car.dsp)
+    }
+
+    @Test fun theFirstStepCountsAsDoneEvenWhenItsCallFails() {
+        car.failures["set"] = 1
+        hold(12)
+        run(400)
+        assertEquals("one try, at step 8", listOf(150L to "set"), car.failed)
+        assertBack()
+    }
+
+    @Test fun aCloseThatFailsOnTheWayBackIsDoneAgain() {
+        car.mute(true)
+        hold(12)
+        run(400)
+        assertTrue(car.channelOpen)
+        car.failures["close"] = 2
+        release()
+        run(400)
+        assertBack()
+        assertEquals(listOf("close", "close"), car.failed.map { it.second })
+        assertNull("DiPlay let go by itself", hold.takeLost())
+    }
+
+    @Test fun aStepDownThatFailsIsPutRight() {
+        hold(12)
+        run(400)
+        release()
+        run(60)
+        assertTrue(car.dsp in 8..11)
+        // Every one of the remaining steps, the very last to the driver's own level too.
+        while (car.dsp > 8) run(1)
+        car.failures["set"] = 1
+        run(100)
+        assertEquals(1, car.failed.size)
+        assertBack()
+    }
+
+    @Test fun whatCannotBePutBackIsTriedAgain() {
+        car.mute(true)
+        hold(12)
+        run(400)
+        car.failures["set"] = 1
+        car.failures["putBack"] = 3
+        car.failures["close"] = 2
+        // The driver's level moves while the car is raised, which makes the hold set its level again.
+        car.own = 8
+        run(1_000)
+        assertBack()
+        val at = car.failed.filter { it.second == "putBack" }.map { it.first }
+        assertEquals("50 ms, then twice as long each time", listOf(50L, 100L), at.zipWithNext { a, b -> b - a })
+    }
+
+    @Test fun afterTheLastTryTheNextPromptTriesFirst() {
+        hold(12)
+        run(400)
+        car.failures["set"] = 1
+        car.failures["putBack"] = GuangqiPromptLevel.Hold.TRIES + 1
+        car.own = 8
+        run(20_000)
+        assertEquals("not for ever", GuangqiPromptLevel.Hold.TRIES, car.failed.count { it.second == "putBack" })
+        assertEquals(-1L, due)
+        assertEquals("no raise on top of it", "the car's level could not be put back", hold(12))
+        assertFalse(hold.held())
+        run(1_000)
+        assertBack()
+        assertNull(hold(12))
+        run(400)
+        assertEquals(12, car.dsp)
+    }
+
+    @Test fun aFailureWhileAskingAgainEndsTheHoldToo() {
+        hold(12)
+        run(400)
+        car.failures["refusal"] = 1
+        assertEquals("car call failed: java.lang.IllegalStateException: refusal failed", hold(14))
+        run(10)
+        assertBack()
+    }
+
+    @Test fun aChannelThatOpensWithAnErrorIsClosedAgain() {
+        car.mute(true)
+        car.failures["open"] = 1
+        hold(12)
+        run(400)
+        assertBack()
+    }
+
     private class Told : CarPromptLevel.Listener {
         val all = mutableListOf<String>()
         override fun onLost(reason: String) { all += "lost: $reason" }
@@ -355,6 +490,26 @@ class GuangqiPromptLevelTest {
         assertEquals(listOf("lost: reversing (rvc 2)"), told.all)
         assertFalse(service.held())
         assertEquals("reversing (rvc 2)", diplay.hold(12, 0, 20, told).refusal)
+    }
+
+    @Test fun diPlayIsToldWhenACallIntoTheCarFails() {
+        val service = GuangqiPromptLevel(car, Handler(Looper.getMainLooper()))
+        val diplay = GuangqiPromptLevelClient(service)
+        val told = Told()
+        car.mute(true)
+        diplay.hold(12, 0, 20, told)
+        idle(400)
+        assertEquals(12, car.dsp)
+        assertTrue(car.channelOpen)
+        car.failures["set"] = 1
+        car.failures["close"] = 1
+        car.failures["putBack"] = 1
+        car.own = 8
+        idle(1_000)
+        assertEquals(listOf("lost: car call failed: java.lang.IllegalStateException: set failed"), told.all)
+        assertFalse(service.held())
+        assertEquals(8, car.dsp)
+        assertFalse(car.channelOpen)
     }
 
     @Test fun nobodyElseMayMoveTheVolume() {

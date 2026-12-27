@@ -347,7 +347,12 @@ public final class GuangqiVolumeHook {
         }
     }
 
-    /** {@code DspService} as {@link GuangqiPromptLevel} needs it. Reads fields only: its getters write to the log. */
+    /**
+     * {@code DspService} as {@link GuangqiPromptLevel} needs it. Reads fields only: its getters write to
+     * the log. The signatures are those in the dex of the GS5's services.jar and services.odex of 2018-10-30:
+     * {@code setVolume_native(III)I}, {@code setMute_native(IZ)I}, {@code setSwMediaVol(I)V},
+     * {@code getGainVolumeIndex(II)I}; {@code isMediaMute} and {@code mSVCOpen} are booleans.
+     */
     static final class DspCar implements GuangqiPromptLevel.Car {
         private static final int MAIN_CHANNEL = 0;
 
@@ -405,7 +410,7 @@ public final class GuangqiVolumeHook {
             synchronized (lock) {
                 if (refusal() != null) return false;
                 // Last argument 0, as in the car's own source switches; the volume keys pass 1.
-                setVolume.invoke(targets.dsp, MAIN_CHANNEL, level, 0);
+                call(setVolume, MAIN_CHANNEL, level, 0);
                 return true;
             }
         }
@@ -415,7 +420,7 @@ public final class GuangqiVolumeHook {
             synchronized (lock) {
                 // Any other source has already set its own level with its switch.
                 if (targets.dspNaviState.getInt(targets.dsp) == 1 || targets.dspPolicy.getInt(targets.dsp) != 0) return;
-                setVolume.invoke(targets.dsp, MAIN_CHANNEL, ownLevel, 0);
+                call(setVolume, MAIN_CHANNEL, ownLevel, 0);
             }
         }
 
@@ -430,8 +435,8 @@ public final class GuangqiVolumeHook {
             synchronized (lock) {
                 if (refusal() != null || !muted()) return false;
                 // The mute also took the music stream to 0, and self-mixed guidance plays on it.
-                setMusicStream.invoke(targets.dsp, musicStreamFull.getInt(targets.dsp));
-                setMute.invoke(targets.dsp, MAIN_CHANNEL, false);
+                call(setMusicStream, musicStreamFull.getInt(targets.dsp));
+                call(setMute, MAIN_CHANNEL, false);
                 return true;
             }
         }
@@ -441,11 +446,25 @@ public final class GuangqiVolumeHook {
         public void close() throws Exception {
             synchronized (lock) {
                 if (!muted()) return;
-                // Another source keeps its own channel state; the stream at 0 is what silences Android after it.
+                // The stream at 0 silences Android by itself, also when the channel's call fails.
+                call(setMusicStream, 0);
+                // Another source keeps its own channel state.
                 if (targets.dspNaviState.getInt(targets.dsp) != 1 && targets.dspPolicy.getInt(targets.dsp) == 0) {
-                    setMute.invoke(targets.dsp, MAIN_CHANNEL, true);
+                    call(setMute, MAIN_CHANNEL, true);
                 }
-                setMusicStream.invoke(targets.dsp, 0);
+            }
+        }
+
+        /** Throws what the call threw, and when the DSP library returns an error; it returns 0 when done. */
+        private void call(Method method, Object... arguments) throws Exception {
+            Object result;
+            try {
+                result = method.invoke(targets.dsp, arguments);
+            } catch (java.lang.reflect.InvocationTargetException wrapped) {
+                throw new IllegalStateException(method.getName() + " failed: " + wrapped.getCause(), wrapped.getCause());
+            }
+            if (result instanceof Integer && (Integer) result < 0) {
+                throw new IllegalStateException(method.getName() + " returned " + result);
             }
         }
     }

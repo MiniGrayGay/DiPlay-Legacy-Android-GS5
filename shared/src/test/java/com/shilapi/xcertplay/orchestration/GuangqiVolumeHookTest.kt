@@ -234,7 +234,7 @@ class GuangqiVolumeHookTest {
         assertTrue(car.open())
         assertTrue("the mute itself stays on", dsp.isMediaMute)
         car.close()
-        assertEquals(listOf("stream 30", "mute 0 false", "mute 0 true", "stream 0"), dsp.native)
+        assertEquals(listOf("stream 30", "mute 0 false", "stream 0", "mute 0 true"), dsp.native)
         dsp.native.clear()
 
         // Another source took over meanwhile: its channel is its own, only Android's stream goes back to 0.
@@ -248,6 +248,19 @@ class GuangqiVolumeHookTest {
         dsp.isMediaMute = false
         car.close()
         assertEquals(emptyList<String>(), dsp.native)
+    }
+
+    @Test fun anErrorFromTheDspLibraryIsNotTakenForDone() {
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "1")
+        val dsp = FullDsp()
+        val car = GuangqiVolumeHook.DspCar(fakeTargets(dsp).second)
+        dsp.answer = -1
+        dsp.isMediaMute = true
+        for (call in listOf<() -> Unit>({ car.set(12) }, { car.putBack(7) }, { car.open() }, { car.close() })) {
+            val error = runCatching { call() }.exceptionOrNull()
+            assertTrue("$error", error!!.message!!.endsWith("_native returned -1"))
+        }
+        assertEquals("the music stream is silent even though the channel did not close", "stream 0", dsp.native[dsp.native.size - 2])
     }
 
     private fun lastState(): android.content.Intent {
@@ -312,8 +325,10 @@ class GuangqiVolumeHookTest {
         @JvmField var mSvcOffsetVolumeDb = 0
         @JvmField var mMusicMaxVolSw = 30
         private fun getGainVolumeIndex(level: Int, offsetDb: Int): Int = level + offsetDb / 2
-        private fun setVolume_native(channel: Int, level: Int, user: Int): Int = 0.also { native += "volume $channel $level $user" }
-        private fun setMute_native(channel: Int, muted: Boolean): Int = 0.also { native += "mute $channel $muted" }
+        /** What the DSP library answers; 0 is done. */
+        @Volatile var answer = 0
+        private fun setVolume_native(channel: Int, level: Int, user: Int): Int = answer.also { native += "volume $channel $level $user" }
+        private fun setMute_native(channel: Int, muted: Boolean): Int = answer.also { native += "mute $channel $muted" }
         private fun setSwMediaVol(volume: Int) { native += "stream $volume" }
     }
 
