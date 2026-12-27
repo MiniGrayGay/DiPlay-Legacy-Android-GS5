@@ -15,6 +15,9 @@ local.properties
 .externalNativeBuild/
 captures/
 
+# Logs pulled from the car (they contain GPS positions)
+/logs/
+
 # Local agent working notes
 /agent_docs/
 /.review-issues/
