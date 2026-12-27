@@ -3529,6 +3529,8 @@ private class AudioRenderer(
             (if (callTrim != null) "mode=${audioFocusCoordinator.audioModeName()} " else "") +
             // Silence left out of guidance to make up for the car's switch, whole stream.
             (guidanceCatchUp?.let { "pausesCutMs=${it.droppedMillis} " } ?: "") +
+            // Self-mix: how much louder guidance really got in PCM, and the limiter's deepest cut.
+            (guidanceGain?.takeStats()?.let { "raise/cutDb=$it " } ?: "") +
             "ended=$force"
         Log.i(STATS_TAG, line)
         report(line)

@@ -126,10 +126,12 @@ internal class GuangqiGuidanceMix(
             } else {
                 val (media, navi) = levels
                 val db = GuangqiSelfMix.guidanceGainDb(media, navi)
-                gain = db?.let(GuangqiSelfMix::linear) ?: 0f
+                val drive = db?.let(GuangqiSelfMix::driveDb) ?: 0f
+                gain = db?.let { GuangqiSelfMix.linear(it + drive) } ?: 0f
                 log("guidance mix: media $media (${GuangqiSelfMix.dspDb(media)} dB) navi $navi " +
                     "(${"%.1f".format(GuangqiSelfMix.toneDb(navi))} dB) " +
-                    (if (db == null) "muted" else "gain ${"%+.1f".format(db)} dB"))
+                    (if (db == null) "muted" else "gain ${"%+.1f".format(db)} dB" +
+                        (if (drive > 0f) " and ${"%+.1f".format(drive)} dB into the limiter" else "")))
             }
             if (gain > 0f) duckMusic()
             openGate("")
