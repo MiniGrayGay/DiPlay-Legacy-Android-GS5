@@ -1,12 +1,9 @@
-# Unreleased
-
-- Day/night on the Guangqi GS5, Automatic: it now follows the position lamps (type 27, `ParkingLamp`), the signal the ROM dims its own screen by. It used to wait for the low and high beam (type 13, `LightStatus`), which this car never sends, so DiPlay always stayed dark. With the lamps off, CarPlay is now light. Not checked in the car yet.
-
 # DiPlay 0.5.5.8 — 2026-12-27
 
 - Guangqi GS5: the centre screen loses every sixth frame to the cluster instead of every third, for the placeholder, the cluster map, media and phone alike. DiPlay writes the ROM's own `persist.sys.ratio` (default 2) as 5, only if it is not set yet. **Restart the head unit once after installing**: SurfaceFlinger reads it only at start. The value stays when DiPlay is removed; `setprop persist.sys.ratio 2` as root and a restart undo it.
 - At CarPlay's usual 24 fps on the centre screen the cluster's picture then updates about 4 times a second, the cluster map's own rate.
 - Replaces 0.5.5.7's closing of the cluster channel, which is removed.
+- Day/night on the Guangqi GS5, Automatic: it now follows the position lamps (type 27, `ParkingLamp`), the signal the ROM dims its own screen by. It used to wait for the low and high beam (type 13, `LightStatus`), which this car never sends, so DiPlay always stayed dark. With the lamps off, CarPlay is now light.
 - Not checked in the car yet.
 
 # DiPlay 0.5.5.7 — 2026-12-27
