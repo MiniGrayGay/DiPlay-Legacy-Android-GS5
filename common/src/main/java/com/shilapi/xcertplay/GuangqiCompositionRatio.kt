@@ -8,8 +8,8 @@ import android.util.Log
  * It counts rounds, not frames: `persist.sys.ratio` rounds for the centre screen, then one for the
  * cluster, in which the centre screen's frame is dropped. With the ROM's default of 2 that is every
  * third frame while the cluster shows navigation, media or phone, and visible as stutter. With
- * [WANTED] it is every 15th; the cluster then gets about 4 rounds a second while the centre screen
- * runs at 60, and about 2 while only a 24-30 fps video moves there. When nothing moved for 200 ms
+ * [WANTED] it is every sixth: at CarPlay's usual 24 fps the cluster gets 4 rounds a second, which is
+ * the cluster map's own rate ([GuangqiCluster.CLUSTER_FPS]). When nothing moved for 200 ms
  * SurfaceFlinger composes the screen it dropped last, whatever the ratio, so a still picture on
  * either screen is never stale.
  *
@@ -19,7 +19,7 @@ import android.util.Log
  */
 internal object GuangqiCompositionRatio {
     const val PROPERTY = "persist.sys.ratio"
-    const val WANTED = 14
+    const val WANTED = 5
 
     /** Writes [WANTED] when nobody chose a value yet, so one set by hand on the car is kept. Returns the log line. */
     fun apply(

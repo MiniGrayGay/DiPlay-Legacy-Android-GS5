@@ -19,9 +19,9 @@ class GuangqiCompositionRatioTest {
 
     @Test fun anUnsetRatioIsWrittenOnce() {
         assertTrue(apply().contains("restarts"))
-        assertEquals("14", props["persist.sys.ratio"])
+        assertEquals("5", props["persist.sys.ratio"])
         apply()
-        assertEquals(listOf("14"), writes)
+        assertEquals(listOf("5"), writes)
     }
 
     @Test fun aValueSetByHandIsKept() {

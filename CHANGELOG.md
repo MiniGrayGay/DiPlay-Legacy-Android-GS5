@@ -1,7 +1,7 @@
 # DiPlay 0.5.5.8 — 2026-12-27
 
-- Guangqi GS5: the centre screen loses every 15th frame to the cluster instead of every third, for the placeholder, the cluster map, media and phone alike. DiPlay writes the ROM's own `persist.sys.ratio` (default 2) as 14, only if it is not set yet. **Restart the head unit once after installing**: SurfaceFlinger reads it only at start. The value stays when DiPlay is removed; `setprop persist.sys.ratio 2` as root and a restart undo it.
-- The cost: while the centre screen moves, the cluster's picture updates about 2 to 4 times a second.
+- Guangqi GS5: the centre screen loses every sixth frame to the cluster instead of every third, for the placeholder, the cluster map, media and phone alike. DiPlay writes the ROM's own `persist.sys.ratio` (default 2) as 5, only if it is not set yet. **Restart the head unit once after installing**: SurfaceFlinger reads it only at start. The value stays when DiPlay is removed; `setprop persist.sys.ratio 2` as root and a restart undo it.
+- At CarPlay's usual 24 fps on the centre screen the cluster's picture then updates about 4 times a second, the cluster map's own rate.
 - Replaces 0.5.5.7's closing of the cluster channel, which is removed.
 - Not checked in the car yet.
 
