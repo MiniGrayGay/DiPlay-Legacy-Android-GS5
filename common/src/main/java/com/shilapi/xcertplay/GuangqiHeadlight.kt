@@ -15,18 +15,21 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Ambient day/night for the Guangqi GS5, which has no [android.hardware.Sensor.TYPE_LIGHT].
  *
- * Subscribes to `LightStatus` (type 13). Night while the low beam or the high beam is on.
+ * Subscribes to `ParkingLamp` (type 27). Night while the position lamps are on, which they are with
+ * the headlights too. The ROM dims its own screen by the same packet. `LightStatus` (type 13) has the
+ * low and high beam, but this car never sends it: on 2026-12-27 the lamps went on and off during a
+ * drive, the ROM logged each `onParkingLamp Changed`, and type 13 stayed without a single packet.
  * A push is `[hasPacket][typeId][fields...]`; the one-shot current value still uses
  * `getDefinedPacket`. Subscription is on change, so after registering the current packet is read
  * once a second until a reading or a push arrives. If registration fails, this falls back to
- * reading that packet once a second. There is no stalk position in this packet.
+ * reading that packet once a second. The packet does not tell the stalk position.
  *
  * [MISSES_BEFORE_LOG] failed reads in a row are logged once. Until a reading arrives nothing is
  * delivered, so the controller keeps DiPlay dark and sends no day/night to the iPhone.
  */
 internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
     private const val TAG = "DiPlay-GQ-Light"
-    internal const val TYPE_LIGHT = 13
+    internal const val TYPE_LIGHT = 27
     private const val POLL_MS = 1_000L
     internal const val MISSES_BEFORE_LOG = 5
 
@@ -167,22 +170,18 @@ internal object GuangqiHeadlight : CarPlayNightModeController.LightSource {
             "keeping the last one (headlights ${if (last) "on" else "off"}), nothing new is sent to the phone"
         }
 
-    /**
-     * Low beam or high beam. Fields: back fog, hazard, front fog, high beam, left cornering, low beam.
-     */
+    /** Fields: `m_bParkLightOn`, `m_bVehicleBreak`. */
     internal fun lampsFromFields(fields: IntArray): Boolean? {
-        if (fields.size <= 5) return null
-        return fields[3] != 0 || fields[5] != 0
+        if (fields.size < 2) return null
+        return fields[0] != 0
     }
 
-    /**
-     * Low beam or high beam from a `getDefinedPacket(13)` reply.
-     */
+    /** The position lamps from a `getDefinedPacket(27)` reply. */
     internal fun headlightsOn(reply: Parcel): Boolean? {
         if (reply.readInt() != 0) return null
         if (reply.readInt() == 0) return null
         if (reply.readInt() != TYPE_LIGHT) return null
-        return lampsFromFields(IntArray(6) { reply.readInt() })
+        return lampsFromFields(IntArray(2) { reply.readInt() })
     }
 }
 

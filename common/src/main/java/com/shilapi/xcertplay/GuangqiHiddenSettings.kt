@@ -33,7 +33,7 @@ import android.content.pm.PackageManager
  * Day/night mode offers Automatic (自动), Scheduled, Always night and Always day. Automatic is
  * the default: the unit has no light sensor, and Android 4.4 does not flip the uiMode night bit,
  * so "Follow Android system" is not offered. Automatic is the stored ambient value, read from
- * the low beam and high beam (see [GuangqiHeadlight]). A stored system value is read as
+ * the position lamps (see [GuangqiHeadlight]). A stored system value is read as
  * Automatic. The stored value itself is not rewritten.
  *
  * The audio sample rate is shown. It defaults to 44.1 kHz here, the rate of the primary output in

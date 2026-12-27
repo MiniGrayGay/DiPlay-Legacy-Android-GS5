@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** `getDefinedPacket(13)` replies. Field order is DEX alphabetical; booleans are ints. */
+/** `getDefinedPacket(27)` replies. Field order is DEX alphabetical; booleans are ints. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
 class GuangqiHeadlightTest {
@@ -19,28 +19,27 @@ class GuangqiHeadlightTest {
         setDataPosition(0)
     }
 
-    @Test fun pushFieldsUseTheSameBeamIndexes() {
-        assertEquals(true, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 0, 0, 0, 1, 0, 0)))
-        assertEquals(true, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 0, 1, 0, 0, 0, 0)))
-        assertEquals(false, GuangqiHeadlight.lampsFromFields(intArrayOf(1, 1, 1, 0, 1, 0, 0, 1)))
-        assertNull(GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0, 1)))
+    @Test fun theParkingLampPacketIsRead() {
+        assertEquals("this car never sends LightStatus (13)", 27, GuangqiHeadlight.TYPE_LIGHT)
     }
 
-    @Test fun eitherBeamIsNight() {
-        // noException, hasPacket, type, back fog, hazard, front fog, high, left corner, low
-        assertTrue(GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 0, 0, 0, 0, 0, 1)) == true)
-        assertTrue(GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 0, 0, 0, 1, 0, 0)) == true)
-        assertFalse(GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 1, 1, 1, 0, 1, 0)) == true)
+    @Test fun pushFields() {
+        assertEquals(true, GuangqiHeadlight.lampsFromFields(intArrayOf(1, 0)))
+        assertEquals(false, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 0)))
+        assertEquals("the brake is not a lamp", false, GuangqiHeadlight.lampsFromFields(intArrayOf(0, 1)))
+        assertNull(GuangqiHeadlight.lampsFromFields(intArrayOf(1)))
     }
 
-    @Test fun fogAndCorneringLampsAreNotHeadlights() {
-        assertEquals(false, GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 1, 1, 1, 0, 1, 0)))
+    @Test fun theCurrentPacketIsReadTheSameWay() {
+        // noException, hasPacket, type, lamps, brake
+        assertEquals(true, GuangqiHeadlight.headlightsOn(reply(0, 1, 27, 1, 0)))
+        assertEquals(false, GuangqiHeadlight.headlightsOn(reply(0, 1, 27, 0, 1)))
     }
 
     @Test fun missingOrForeignPacketsAreIgnored() {
         assertNull(GuangqiHeadlight.headlightsOn(reply(0, 0)))
-        assertNull(GuangqiHeadlight.headlightsOn(reply(0, 1, 5, 1, 0, 0, 1, 0, 1)))
-        assertNull(GuangqiHeadlight.headlightsOn(reply(-1, 1, 13, 0, 0, 0, 1, 0, 1)))
+        assertNull(GuangqiHeadlight.headlightsOn(reply(0, 1, 13, 1, 0)))
+        assertNull(GuangqiHeadlight.headlightsOn(reply(-1, 1, 27, 1, 0)))
     }
 
     @Test fun missesAreLoggedOnceAfterFiveInARow() {
