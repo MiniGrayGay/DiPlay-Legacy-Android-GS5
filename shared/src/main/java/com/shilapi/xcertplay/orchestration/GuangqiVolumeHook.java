@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.orchestration;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -32,6 +33,10 @@ import java.lang.reflect.Method;
  * policy thread, which then waits for the fade; this hook runs them on its own thread instead. A step
  * whose DSP call fails is given to the car.
  *
+ * <p>While DiPlay's self-mixed guidance plays, {@link GuangqiPromptLevel}, reached through the binder
+ * sent with {@link #ACTION_HOOK_STATE}, holds the car's main volume, and the keys set the navigation
+ * volume, as they do in the car's own navigation mode.
+ *
  * <p>It runs in system_server: {@link GuangqiVolumeHookReceiver} is declared with
  * {@code android:process="system"}, as the ROM's SettingsProvider is. It is written in Java so it
  * needs nothing from the Kotlin runtime, and kept in the main dex because that process never installs
@@ -40,7 +45,7 @@ import java.lang.reflect.Method;
  */
 public final class GuangqiVolumeHook {
     /** Raised when the hook's behaviour changes; system_server keeps an older one until a reboot. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     public static final String ACTION_INSTALL = "com.shihab.diplay.action.INSTALL_VOLUME_HOOK";
     public static final String ACTION_CAR_VOLUME = "com.shihab.diplay.action.CAR_VOLUME";
@@ -53,6 +58,8 @@ public final class GuangqiVolumeHook {
     public static final String EXTRA_VERSION = "version";
     public static final String EXTRA_INSTALLED = "installed";
     public static final String EXTRA_DETAIL = "detail";
+    /** A Bundle with {@link GuangqiPromptLevel} under the same key; missing when the ROM lacks a part of it. */
+    public static final String EXTRA_PROMPT_LEVEL = "promptLevel";
 
     public static final int KIND_PASS = 0;
     public static final int KIND_MEDIA = 1;
@@ -85,6 +92,14 @@ public final class GuangqiVolumeHook {
         if (rvcState != 0) return KIND_PASS;
         if (naviState == 1) return KIND_NAVI;
         return isMediaPolicy(policy) ? KIND_MEDIA : KIND_PASS;
+    }
+
+    /**
+     * During a self-mixed prompt the car is still in its media mode, but the key means the prompt, as
+     * in the car's navigation mode. The media volume, and so the raised level, is not touched.
+     */
+    static int duringPrompt(int kind, boolean promptHeld, int policy) {
+        return kind == KIND_MEDIA && promptHeld && policy == 0 ? KIND_NAVI : kind;
     }
 
     /**
@@ -135,7 +150,7 @@ public final class GuangqiVolumeHook {
             });
         } catch (Throwable error) {
             Log.w(TAG, "install failed", error);
-            notifyState(app, false, VERSION, "install failed (" + trigger + "): " + error);
+            notifyState(app, false, VERSION, "install failed (" + trigger + "): " + error, null);
         }
     }
 
@@ -147,30 +162,52 @@ public final class GuangqiVolumeHook {
                 // Ours, perhaps from an earlier DiPlay whose classes system_server still holds.
                 int version = readInt(current, "version", 0);
                 if (current instanceof VolumeHandler || version >= VERSION) {
-                    notifyState(app, true, version, "already installed v" + version + " (" + trigger + ")");
+                    notifyState(app, true, version, "already installed v" + version + " (" + trigger + ")",
+                        promptLevelOf(current));
                     return;
                 }
                 original = (Handler) readField(current, "original");
             }
+            targets.addPromptLevel();
             targets.handlerField.set(targets.policy, new VolumeHandler(original, targets));
             Log.i(TAG, "installed v" + VERSION + " on PhoneWindowManager.mHandler (" + trigger + ")");
-            notifyState(app, true, VERSION, "installed v" + VERSION + " on PhoneWindowManager.mHandler (" + trigger + ")");
+            notifyState(app, true, VERSION, "installed v" + VERSION + " on PhoneWindowManager.mHandler (" + trigger + ")"
+                + (targets.promptLevel == null ? "; no prompt level: " + targets.promptLevelMissing : ""), targets.promptLevel);
         } catch (Throwable error) {
             Log.w(TAG, "swap failed", error);
-            notifyState(app, false, VERSION, "swap failed (" + trigger + "): " + error);
+            notifyState(app, false, VERSION, "swap failed (" + trigger + "): " + error, null);
+        }
+    }
+
+    /** The binder of the hook in place, read by name because its classes may be another DiPlay's. */
+    private static IBinder promptLevelOf(Handler hook) {
+        try {
+            return (IBinder) readField(readField(hook, "targets"), "promptLevel");
+        } catch (Throwable older) {
+            return null;
         }
     }
 
     /** {@code version}: of the hook now in place, which may be another DiPlay's. */
-    private static void notifyState(Context app, boolean installed, int version, String detail) {
+    private static void notifyState(Context app, boolean installed, int version, String detail, IBinder promptLevel) {
         try {
-            send(app, new Intent(ACTION_HOOK_STATE).setPackage(app.getPackageName())
+            Intent state = new Intent(ACTION_HOOK_STATE).setPackage(app.getPackageName())
                 .putExtra(EXTRA_INSTALLED, installed)
                 .putExtra(EXTRA_VERSION, version)
-                .putExtra(EXTRA_DETAIL, detail));
+                .putExtra(EXTRA_DETAIL, detail);
+            if (promptLevel != null) state.putExtra(EXTRA_PROMPT_LEVEL, bundled(promptLevel));
+            send(app, state);
         } catch (Throwable error) {
             Log.w(TAG, "state broadcast failed", error);
         }
+    }
+
+    /** Every ROM with this DSP service is API 19 or later, where Bundle carries a binder. */
+    @android.annotation.TargetApi(18)
+    private static Bundle bundled(IBinder binder) {
+        Bundle bundle = new Bundle();
+        bundle.putBinder(EXTRA_PROMPT_LEVEL, binder);
+        return bundle;
     }
 
     /** The objects the hook reads and calls, all checked before anything is replaced. */
@@ -185,6 +222,9 @@ public final class GuangqiVolumeHook {
         final Method getVolumeByFlag;
         final Method setVolumeByFlag;
         final Method setUnmute;
+        /** Null when the ROM lacks something it needs; the keys work without it. */
+        GuangqiPromptLevel promptLevel;
+        String promptLevelMissing = "not looked for";
         private Handler worker;
 
         private Targets(Context app, Object policy, Field handlerField, Field rvcField, Object dsp,
@@ -218,6 +258,16 @@ public final class GuangqiVolumeHook {
             return new Targets(app, policy, handlerField, rvcField, dsp, dspPolicy, dspNaviState, get, set, unmute);
         }
 
+        /** Only for the hook that is really put in place: it starts the hook's thread. */
+        void addPromptLevel() {
+            try {
+                promptLevel = new GuangqiPromptLevel(new DspCar(this), worker());
+            } catch (Throwable missing) {
+                Log.w(TAG, "no prompt level on this ROM", missing);
+                promptLevelMissing = String.valueOf(missing);
+            }
+        }
+
         /** Returns true when the key was handled here, false to give it to the car. */
         boolean handle(int step, final Handler original) throws Exception {
             if (step == 0) return false;
@@ -226,7 +276,8 @@ public final class GuangqiVolumeHook {
             int rvc = rvcState();
             int naviState = dspNaviState.getInt(dsp);
             int carPolicy = dspPolicy.getInt(dsp);
-            int kind = decide(on, alive, rvc, naviState, carPolicy);
+            boolean prompt = promptLevel != null && promptLevel.held();
+            int kind = duringPrompt(decide(on, alive, rvc, naviState, carPolicy), prompt, carPolicy);
             if (kind == KIND_PASS) {
                 if (on && alive) {
                     tell(KIND_PASS, -1, step, passReason(on, alive, rvc, naviState, carPolicy));
@@ -236,24 +287,28 @@ public final class GuangqiVolumeHook {
             final int flag = kind == KIND_NAVI ? DSP_FLAG_NAVI : DSP_FLAG_MEDIA;
             final int taken = kind;
             final int signed = step;
-            final String reason = kind == KIND_MEDIA ? "media policy " + carPolicy : "car navigation mode";
+            // As the car does in its navigation mode: a key for the prompt leaves the media mute alone.
+            final boolean unmute = !(kind == KIND_NAVI && naviState != 1);
+            final String reason = kind == KIND_MEDIA ? "media policy " + carPolicy
+                : naviState == 1 ? "car navigation mode" : "DiPlay guidance";
             worker().post(new Runnable() {
                 @Override
                 public void run() {
-                    apply(taken, flag, signed, reason, original);
+                    apply(taken, flag, signed, unmute, reason, original);
                 }
             });
             return true;
         }
 
         /** On the hook's thread: what the car's message 19 does, without its bar; the car's when it fails. */
-        void apply(int kind, int flag, int step, String reason, Handler original) {
+        void apply(int kind, int flag, int step, boolean unmute, String reason, Handler original) {
             try {
                 // The car unmutes before every step, also at the end of the range.
-                setUnmute.invoke(dsp);
+                if (unmute) setUnmute.invoke(dsp);
                 int current = (Integer) getVolumeByFlag.invoke(dsp, flag);
                 int next = nextVolume(current, step);
                 setVolumeByFlag.invoke(dsp, next, flag);
+                if (kind == KIND_NAVI && promptLevel != null) promptLevel.navigationChanged(next);
                 tell(kind, next, step, reason);
             } catch (Throwable error) {
                 Log.w(TAG, "volume step failed", error);
@@ -272,7 +327,7 @@ public final class GuangqiVolumeHook {
             return worker;
         }
 
-        private int rvcState() throws Exception {
+        int rvcState() throws Exception {
             Object rvc = rvcField.get(policy);
             if (rvc == null) return 0;
             return field(rvc.getClass(), "state").getInt(rvc);
@@ -288,6 +343,109 @@ public final class GuangqiVolumeHook {
                     .putExtra(EXTRA_VERSION, VERSION));
             } catch (Throwable error) {
                 Log.w(TAG, "volume broadcast failed", error);
+            }
+        }
+    }
+
+    /** {@code DspService} as {@link GuangqiPromptLevel} needs it. Reads fields only: its getters write to the log. */
+    static final class DspCar implements GuangqiPromptLevel.Car {
+        private static final int MAIN_CHANNEL = 0;
+
+        private final Targets targets;
+        private final Object lock;
+        private final Field mute;
+        private final Field policyVolumes;
+        private final Field speedOpen;
+        private final Field speedOffset;
+        private final Method speedLevel;
+        private final Method setVolume;
+        private final Method setMute;
+        private final Method setMusicStream;
+        private final Field musicStreamFull;
+
+        DspCar(Targets targets) throws Exception {
+            Object dsp = targets.dsp;
+            this.targets = targets;
+            // DspService holds this through every source switch and fade.
+            lock = readField(dsp, "mLock");
+            if (lock == null) throw new IllegalStateException("no DSP lock");
+            mute = field(dsp.getClass(), "isMediaMute");
+            policyVolumes = field(dsp.getClass(), "mPolicyVolumes");
+            speedOpen = field(dsp.getClass(), "mSVCOpen");
+            speedOffset = field(dsp.getClass(), "mSvcOffsetVolumeDb");
+            speedLevel = method(dsp.getClass(), "getGainVolumeIndex", int.class, int.class);
+            setVolume = method(dsp.getClass(), "setVolume_native", int.class, int.class, int.class);
+            setMute = method(dsp.getClass(), "setMute_native", int.class, boolean.class);
+            setMusicStream = method(dsp.getClass(), "setSwMediaVol", int.class);
+            musicStreamFull = field(dsp.getClass(), "mMusicMaxVolSw");
+            ownLevel();
+        }
+
+        @Override
+        public String refusal() throws Exception {
+            if (!switchOn()) return "setting off";
+            int rvc = targets.rvcState();
+            if (rvc != 0) return "reversing (rvc " + rvc + ")";
+            if (targets.dspNaviState.getInt(targets.dsp) == 1) return "car navigation mode";
+            int policy = targets.dspPolicy.getInt(targets.dsp);
+            return policy == 0 ? null : "car policy " + policy;
+        }
+
+        @Override
+        public int ownLevel() throws Exception {
+            Object media = java.lang.reflect.Array.get(policyVolumes.get(targets.dsp), 0);
+            int level = field(media.getClass(), "curValue").getInt(media);
+            // "Louder with speed": the car then plays the driver's level some steps higher.
+            if (!speedOpen.getBoolean(targets.dsp)) return level;
+            return (Integer) speedLevel.invoke(targets.dsp, level, speedOffset.getInt(targets.dsp));
+        }
+
+        @Override
+        public boolean set(int level) throws Exception {
+            synchronized (lock) {
+                if (refusal() != null) return false;
+                // Last argument 0, as in the car's own source switches; the volume keys pass 1.
+                setVolume.invoke(targets.dsp, MAIN_CHANNEL, level, 0);
+                return true;
+            }
+        }
+
+        @Override
+        public void putBack(int ownLevel) throws Exception {
+            synchronized (lock) {
+                // Any other source has already set its own level with its switch.
+                if (targets.dspNaviState.getInt(targets.dsp) == 1 || targets.dspPolicy.getInt(targets.dsp) != 0) return;
+                setVolume.invoke(targets.dsp, MAIN_CHANNEL, ownLevel, 0);
+            }
+        }
+
+        @Override
+        public boolean muted() throws Exception {
+            return mute.getBoolean(targets.dsp);
+        }
+
+        /** {@code checkMuteAfterChangePolicy} for the car's own guidance: the channel opens, the flag stays. */
+        @Override
+        public boolean open() throws Exception {
+            synchronized (lock) {
+                if (refusal() != null || !muted()) return false;
+                // The mute also took the music stream to 0, and self-mixed guidance plays on it.
+                setMusicStream.invoke(targets.dsp, musicStreamFull.getInt(targets.dsp));
+                setMute.invoke(targets.dsp, MAIN_CHANNEL, false);
+                return true;
+            }
+        }
+
+        /** Back to what {@code setMediaMute(true)} left. */
+        @Override
+        public void close() throws Exception {
+            synchronized (lock) {
+                if (!muted()) return;
+                // Another source keeps its own channel state; the stream at 0 is what silences Android after it.
+                if (targets.dspNaviState.getInt(targets.dsp) != 1 && targets.dspPolicy.getInt(targets.dsp) == 0) {
+                    setMute.invoke(targets.dsp, MAIN_CHANNEL, true);
+                }
+                setMusicStream.invoke(targets.dsp, 0);
             }
         }
     }
@@ -388,6 +546,18 @@ public final class GuangqiVolumeHook {
             }
         }
         throw new NoSuchFieldException(type.getName() + "." + name);
+    }
+
+    private static Method method(Class<?> type, String name, Class<?>... parameters) throws NoSuchMethodException {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            try {
+                Method method = c.getDeclaredMethod(name, parameters);
+                method.setAccessible(true);
+                return method;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        throw new NoSuchMethodException(type.getName() + "." + name);
     }
 
     private static Object readField(Object target, String name) throws Exception {

@@ -2,11 +2,15 @@ package com.shilapi.xcertplay.orchestration
 
 import android.content.Context
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.Message
+import com.shilapi.xcertplay.media.CarPromptLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemProperties
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
@@ -102,7 +108,7 @@ class GuangqiVolumeHookTest {
 
     @Test fun aTakenStepUnmutesSetsTheVolumeAndTellsDiPlay() {
         val (policy, targets) = fakeTargets()
-        targets.apply(GuangqiVolumeHook.KIND_NAVI, GuangqiVolumeHook.DSP_FLAG_NAVI, 2, "car navigation mode", policy.mHandler)
+        targets.apply(GuangqiVolumeHook.KIND_NAVI, GuangqiVolumeHook.DSP_FLAG_NAVI, 2, true, "car navigation mode", policy.mHandler)
         assertEquals(listOf("unmute", "get 2", "set 12 2"), (targets.dsp as FakeDsp).calls)
         val shadow = shadowOf(app as android.app.Application)
         val sent = (shadow.broadcastIntents + shadow.getBroadcastIntentsForUser(android.os.Process.myUserHandle()))
@@ -114,7 +120,7 @@ class GuangqiVolumeHookTest {
 
     @Test fun theEndOfTheRangeStillUnmutesAndShowsTheBar() {
         val (policy, targets) = fakeTargets()
-        targets.apply(GuangqiVolumeHook.KIND_MEDIA, GuangqiVolumeHook.DSP_FLAG_MEDIA, 25, "media policy 0", policy.mHandler)
+        targets.apply(GuangqiVolumeHook.KIND_MEDIA, GuangqiVolumeHook.DSP_FLAG_MEDIA, 25, true, "media policy 0", policy.mHandler)
         assertEquals(listOf("unmute", "get 0", "set 30 0"), (targets.dsp as FakeDsp).calls)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("a handled step does not reach the car too", emptyList<String>(), (policy.mHandler as RecordingHandler).seen)
@@ -125,10 +131,133 @@ class GuangqiVolumeHookTest {
         val original = policy.mHandler as RecordingHandler
         GuangqiVolumeHook.swap(app, targets, "test")
         (targets.dsp as FakeDsp).broken = true
-        targets.apply(GuangqiVolumeHook.KIND_MEDIA, GuangqiVolumeHook.DSP_FLAG_MEDIA, 2, "media policy 0", original)
+        targets.apply(GuangqiVolumeHook.KIND_MEDIA, GuangqiVolumeHook.DSP_FLAG_MEDIA, 2, true, "media policy 0", original)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("19:2"), original.seen)
     }
+
+    @Test fun duringAPromptTheKeysSetTheNavigationVolume() {
+        assertEquals(navi, GuangqiVolumeHook.duringPrompt(media, true, 0))
+        assertEquals("no prompt", media, GuangqiVolumeHook.duringPrompt(media, false, 0))
+        assertEquals("the radio's own volume", media, GuangqiVolumeHook.duringPrompt(media, true, 2))
+        assertEquals("the car's cases stay the car's", pass, GuangqiVolumeHook.duringPrompt(pass, true, 0))
+    }
+
+    @Test fun aKeyForThePromptLeavesTheMuteAloneAndReachesThePrompt() {
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "1")
+        val dsp = FullDsp()
+        val (policy, targets) = fakeTargets(dsp)
+        GuangqiVolumeHook.swap(app, targets, "test")
+        val levels = mutableListOf<Int>()
+        GuangqiPromptLevelClient(targets.promptLevel).hold(12, 0, 20, object : CarPromptLevel.Listener {
+            override fun onLost(reason: String) = Unit
+            override fun onNavigationLevel(level: Int) { levels += level }
+            override fun onMute(muted: Boolean) = Unit
+        })
+        assertTrue(targets.promptLevel.held())
+        targets.apply(navi, GuangqiVolumeHook.DSP_FLAG_NAVI, 1, false, "DiPlay guidance", policy.mHandler)
+        assertEquals(listOf("get 2", "set 11 2"), dsp.calls)
+        assertEquals(listOf(11), levels)
+    }
+
+    @Test fun theBinderComesWithTheStateAndStaysTheSame() {
+        val (_, targets) = fakeTargets(FullDsp())
+        GuangqiVolumeHook.swap(app, targets, "first")
+        val first = sentPromptLevel()
+        assertNotNull(first)
+        GuangqiVolumeHook.swap(app, targets, "second")
+        assertSame(first, sentPromptLevel())
+    }
+
+    @Test fun aRomWithoutThePartsStillGetsTheKeys() {
+        val (policy, targets) = fakeTargets()
+        GuangqiVolumeHook.swap(app, targets, "test")
+        assertTrue(policy.mHandler is GuangqiVolumeHook.VolumeHandler)
+        assertNull(targets.promptLevel)
+        assertNull(sentPromptLevel())
+        assertTrue(lastState().getStringExtra(GuangqiVolumeHook.EXTRA_DETAIL)!!.contains("no prompt level"))
+    }
+
+    @Test fun theRaiseIsNeitherSavedNorShown() {
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "1")
+        val dsp = FullDsp()
+        val car = GuangqiVolumeHook.DspCar(fakeTargets(dsp).second)
+        assertNull(car.refusal())
+        assertEquals(7, car.ownLevel())
+        assertTrue(car.set(12))
+        car.putBack(7)
+        assertEquals(listOf("volume 0 12 0", "volume 0 7 0"), dsp.native)
+        assertEquals("the call that saves the volume and clears the mute is not used", emptyList<String>(), dsp.calls)
+        assertEquals(7, dsp.mPolicyVolumes[0].curValue)
+    }
+
+    @Test fun volumeFollowingSpeedIsPartOfTheCarsOwnLevel() {
+        val dsp = FullDsp()
+        val car = GuangqiVolumeHook.DspCar(fakeTargets(dsp).second)
+        dsp.mSvcOffsetVolumeDb = 4
+        assertEquals("not while it is off", 7, car.ownLevel())
+        dsp.mSVCOpen = true
+        assertEquals(9, car.ownLevel())
+    }
+
+    @Test fun theCarsOwnCasesAreNotRaised() {
+        val dsp = FullDsp()
+        val (policy, targets) = fakeTargets(dsp)
+        val car = GuangqiVolumeHook.DspCar(targets)
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "0")
+        assertEquals("setting off", car.refusal())
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "1")
+        policy.mRvcAvmState.state = 2
+        assertEquals("reversing (rvc 2)", car.refusal())
+        policy.mRvcAvmState.state = 0
+        dsp.mNaviState = 1
+        assertEquals("car navigation mode", car.refusal())
+        dsp.mNaviState = 0
+        for (other in listOf(-1, 1, 2, 3, 4, 5, 6, 8)) {
+            dsp.mPolicy = other
+            assertEquals("car policy $other", car.refusal())
+            assertFalse(car.set(12))
+            assertFalse(car.open())
+            // That source has set its own level when it took over.
+            car.putBack(7)
+        }
+        assertEquals(emptyList<String>(), dsp.native)
+    }
+
+    @Test fun aMutedCarIsOpenedForThePromptAndClosedAfterIt() {
+        ShadowSystemProperties.override(GuangqiVolumeHook.PROP_SWITCH, "1")
+        val dsp = FullDsp()
+        val car = GuangqiVolumeHook.DspCar(fakeTargets(dsp).second)
+        assertFalse("nothing to open", car.open())
+        dsp.isMediaMute = true
+        assertTrue(car.muted())
+        assertTrue(car.open())
+        assertTrue("the mute itself stays on", dsp.isMediaMute)
+        car.close()
+        assertEquals(listOf("stream 30", "mute 0 false", "mute 0 true", "stream 0"), dsp.native)
+        dsp.native.clear()
+
+        // Another source took over meanwhile: its channel is its own, only Android's stream goes back to 0.
+        dsp.mPolicy = 5
+        car.close()
+        assertEquals(listOf("stream 0"), dsp.native)
+        dsp.native.clear()
+
+        // The driver unmuted: nothing to close.
+        dsp.mPolicy = 0
+        dsp.isMediaMute = false
+        car.close()
+        assertEquals(emptyList<String>(), dsp.native)
+    }
+
+    private fun lastState(): android.content.Intent {
+        val shadow = shadowOf(app as android.app.Application)
+        return (shadow.broadcastIntents + shadow.getBroadcastIntentsForUser(android.os.Process.myUserHandle()))
+            .last { it.action == GuangqiVolumeHook.ACTION_HOOK_STATE }
+    }
+
+    private fun sentPromptLevel(): IBinder? =
+        lastState().getBundleExtra(GuangqiVolumeHook.EXTRA_PROMPT_LEVEL)?.getBinder(GuangqiVolumeHook.EXTRA_PROMPT_LEVEL)
 
     @Test fun theStateNamesTheHookInPlaceNotThisDiPlays() {
         val (_, targets) = fakeTargets()
@@ -157,7 +286,7 @@ class GuangqiVolumeHookTest {
         @JvmField var mRvcAvmState = FakeRvc()
     }
 
-    class FakeDsp {
+    open class FakeDsp {
         @JvmField var mPolicy = 0
         @JvmField var mNaviState = 0
         val calls = mutableListOf<String>()
@@ -170,9 +299,26 @@ class GuangqiVolumeHookTest {
         fun setUnmute(): Int = 0.also { calls += "unmute" }
     }
 
-    private fun fakeTargets(): Pair<FakePolicy, GuangqiVolumeHook.Targets> {
+    class FakeVolume(@JvmField var curValue: Int)
+
+    /** With the parts of `DspService` that [GuangqiPromptLevel] needs too. */
+    class FullDsp : FakeDsp() {
+        /** Written on the hook's thread as well. */
+        val native = CopyOnWriteArrayList<String>()
+        private val mLock = Any()
+        @JvmField var isMediaMute = false
+        @JvmField var mPolicyVolumes = arrayOf(FakeVolume(7), FakeVolume(16))
+        @JvmField var mSVCOpen = false
+        @JvmField var mSvcOffsetVolumeDb = 0
+        @JvmField var mMusicMaxVolSw = 30
+        private fun getGainVolumeIndex(level: Int, offsetDb: Int): Int = level + offsetDb / 2
+        private fun setVolume_native(channel: Int, level: Int, user: Int): Int = 0.also { native += "volume $channel $level $user" }
+        private fun setMute_native(channel: Int, muted: Boolean): Int = 0.also { native += "mute $channel $muted" }
+        private fun setSwMediaVol(volume: Int) { native += "stream $volume" }
+    }
+
+    private fun fakeTargets(dsp: FakeDsp = FakeDsp()): Pair<FakePolicy, GuangqiVolumeHook.Targets> {
         val policy = FakePolicy()
-        val dsp = FakeDsp()
         fun field(type: Class<*>, name: String) = type.getDeclaredField(name).apply { isAccessible = true }
         val constructor = GuangqiVolumeHook.Targets::class.java.declaredConstructors.single().apply { isAccessible = true }
         val targets = constructor.newInstance(

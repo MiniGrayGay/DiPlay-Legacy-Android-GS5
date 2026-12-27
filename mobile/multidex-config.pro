@@ -9,4 +9,6 @@
 -keep class com.shilapi.xcertplay.orchestration.GuangqiVolumeHook { *; }
 -keep class com.shilapi.xcertplay.orchestration.GuangqiVolumeHook$* { *; }
 -keep class com.shilapi.xcertplay.orchestration.GuangqiVolumeHookReceiver { *; }
+-keep class com.shilapi.xcertplay.orchestration.GuangqiPromptLevel { *; }
+-keep class com.shilapi.xcertplay.orchestration.GuangqiPromptLevel$* { *; }
 -keep class kotlin.jvm.internal.Intrinsics { *; }

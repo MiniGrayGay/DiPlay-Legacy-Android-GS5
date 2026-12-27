@@ -7,11 +7,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Process
 import android.util.Log
+import com.shilapi.xcertplay.media.GuangqiGuidanceMix
 
 /**
  * DiPlay's side of [GuangqiVolumeHook], in DiPlay's main process: the driver's setting, the system
  * properties the hook reads at every key, the request to install the hook, and the bar for the keys
- * it took.
+ * it took. It also hands [GuangqiPromptLevel], which comes with the hook, to the guidance mix.
  *
  * With the setting on, the hook takes a volume key only while this process is alive
  * ([GuangqiVolumeHook.PROP_PID]); when it dies the keys go back to the car by themselves.
@@ -62,6 +63,7 @@ object GuangqiVolumeTakeover {
         setProperty(GuangqiVolumeHook.PROP_SWITCH, if (on) "1" else "0")
         if (!on) {
             setProperty(GuangqiVolumeHook.PROP_PID, "0")
+            GuangqiGuidanceMix.promptLevel = null
             report("volume hook: setting off, volume keys stay with the car")
             return
         }
@@ -99,6 +101,10 @@ object GuangqiVolumeTakeover {
                 if (installed && version != GuangqiVolumeHook.VERSION) {
                     line += "; this DiPlay has v${GuangqiVolumeHook.VERSION}, restart the car to use it"
                 }
+                val calls = promptLevel(intent)
+                // The hook answers every install request with the same binder while it stays in place.
+                if (enabled(app)) GuangqiGuidanceMix.promptLevel = calls?.let(::GuangqiPromptLevelClient)
+                if (installed && calls == null) line += "; prompts cannot raise the car's volume"
                 lastState = line
                 report(line)
             }
@@ -119,6 +125,10 @@ object GuangqiVolumeTakeover {
             }
         }
     }
+
+    @android.annotation.TargetApi(18)
+    private fun promptLevel(intent: Intent): android.os.IBinder? =
+        intent.getBundleExtra(GuangqiVolumeHook.EXTRA_PROMPT_LEVEL)?.getBinder(GuangqiVolumeHook.EXTRA_PROMPT_LEVEL)
 
     private fun report(message: String) {
         Log.i(TAG, message)

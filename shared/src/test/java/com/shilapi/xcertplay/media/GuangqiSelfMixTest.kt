@@ -19,11 +19,51 @@ class GuangqiSelfMixTest {
     fun aboveTheCarsNavigationStepGuidanceFollowsTheMediaLevel() {
         // DspService leaves the main volume alone when media is at 20 or more.
         assertEquals(-15.0f, GuangqiSelfMix.guidanceGainDb(mediaLevel = 25, navigationLevel = 15)!!, 0.05f)
+        assertEquals(25, GuangqiSelfMix.raisedLevel(25, 30))
+        assertEquals(0f, GuangqiSelfMix.raisedGainDb(25, 30, 25)!!, 0.05f)
     }
 
     @Test
     fun navigationLevelZeroMutes() {
         assertNull(GuangqiSelfMix.guidanceGainDb(mediaLevel = 10, navigationLevel = 0))
+        assertNull(GuangqiSelfMix.raisedGainDb(10, 0, 10))
+        assertEquals(10, GuangqiSelfMix.raisedLevel(10, 0))
+    }
+
+    @Test
+    fun theCarIsRaisedToTheFirstStepThatNeedsNoGain() {
+        // The 2026-12-27 drive: navigation 16, media 7 and 8, target -24.1 dB.
+        for (media in 7..11) {
+            assertEquals(12, GuangqiSelfMix.raisedLevel(media, 16))
+            assertEquals(-1.1f, GuangqiSelfMix.raisedGainDb(media, 16, 12)!!, 0.05f)
+        }
+        // The target is met exactly: no step more for a rounding error.
+        assertEquals(11, GuangqiSelfMix.raisedLevel(7, 15))
+        // Loud enough already: the car stays, guidance is lowered.
+        assertEquals(15, GuangqiSelfMix.raisedLevel(15, 16))
+        assertEquals(-7.1f, GuangqiSelfMix.raisedGainDb(15, 16, 15)!!, 0.05f)
+    }
+
+    @Test
+    fun raisedGuidanceIsAsLoudAsInTheCarsNavigationModeAndNeverRaisedInPcm() {
+        for (media in 0..30) for (navi in 1..30) {
+            val level = GuangqiSelfMix.raisedLevel(media, navi)
+            val gain = GuangqiSelfMix.raisedGainDb(media, navi, level)!!
+            assertTrue(level in media..maxOf(media, GuangqiSelfMix.DSP_GUIDANCE_LEVEL))
+            assertTrue(gain <= 0f)
+            assertEquals(maxOf(GuangqiSelfMix.dspDb(20), GuangqiSelfMix.dspDb(media)) + GuangqiSelfMix.toneDb(navi),
+                GuangqiSelfMix.dspDb(level) + gain, 0.06f)
+        }
+    }
+
+    @Test
+    fun theRestOfTheSoundComesDownByWhatTheCarGoesUp() {
+        for (media in 0..20) for (level in media..20) {
+            assertEquals(GuangqiSelfMix.dspDb(media).toFloat(),
+                GuangqiSelfMix.dspDb(level) + GuangqiSelfMix.decibels(GuangqiSelfMix.compensation(media, level)), 0.01f)
+        }
+        assertEquals(1f, GuangqiSelfMix.compensation(10, 10), 0f)
+        assertEquals("never louder than full", 1f, GuangqiSelfMix.compensation(12, 7), 0f)
     }
 
     @Test

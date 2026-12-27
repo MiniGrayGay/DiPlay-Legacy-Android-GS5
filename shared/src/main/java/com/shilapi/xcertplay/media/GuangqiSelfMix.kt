@@ -17,9 +17,14 @@ import kotlin.math.pow
  * target = max(DSP[20], DSP[media level]) + tone(navigation level) + trim
  * ```
  *
- * (D4). Guidance is raised in PCM ([guidanceGainDb]) into [GuidanceGain]'s limiter. Prompts from the
- * iPhone peak at about −3 dBFS, so above 3 dB the limiter takes back most of it: in speech samples
- * +8.9 dB sounds about 8 dB louder at best.
+ * (D4). Two ways there:
+ *
+ * - The car's main volume is raised for the prompt to the lowest DSP step that reaches the target
+ *   ([raisedLevel]), and everything else DiPlay plays is lowered by the same number of dB. Guidance
+ *   itself needs no gain above 0 dB. Media 7, navigation 16: step 7 → 12, the rest −10 dB, guidance −1.1 dB.
+ * - Where the level cannot be raised, guidance is raised in PCM ([guidanceGainDb]) into
+ *   [GuidanceGain]'s limiter. Prompts from the iPhone peak at about −3 dBFS, so above 3 dB the
+ *   limiter takes back most of it: in speech samples +8.9 dB sounds about 8 dB louder at best.
  *
  * Navigation level 0 mutes guidance, as in the car.
  *
@@ -62,6 +67,19 @@ object GuangqiSelfMix {
     const val DUCK_UP_MILLIS = 500L
     const val DUCK_STEP_MILLIS = 20L
 
+    /** Raising the car's volume: one DSP step (2 dB in the usual range) at a time, this far apart. */
+    const val RAISE_STEP_MILLIS = 20L
+
+    /**
+     * How much later than DiPlay's own sound the car moves up, and how much earlier it moves down,
+     * beside the output's latency (93 ms from the car's HAL, an upper bound). A mismatch is then a
+     * dip of a few dB for a moment, not a burst.
+     */
+    const val RAISE_SLACK_MILLIS = 30L
+
+    /** Float rounding: a DSP step this close below the target reaches it. */
+    private const val SAME_DB = 0.05f
+
     /**
      * AOSP 4.4 `sSpeakerSonificationVolumeCurve`, which this ROM's unchanged `audio_policy.default.so`
      * uses for the navigation stream (5) on the speaker: volume position 0-100 to dB.
@@ -97,8 +115,23 @@ object GuangqiSelfMix {
         return maxOf(dspDb(DSP_GUIDANCE_LEVEL), dspDb(mediaLevel)) + tone + trimDb
     }
 
+    /** The lowest DSP step, from [mediaLevel] up, at which guidance reaches its target without gain. */
+    fun raisedLevel(mediaLevel: Int, navigationLevel: Int, trimDb: Float = TRIM_DB): Int {
+        val target = targetDb(mediaLevel, navigationLevel, trimDb)
+        var level = mediaLevel.coerceIn(0, MAX_LEVEL)
+        while (level < DSP_GUIDANCE_LEVEL && dspDb(level) < target - SAME_DB) level++
+        return level
+    }
+
+    /** The guidance gain in dB, 0 at most, with the DSP raised to [raisedLevel]; null when muted. */
+    fun raisedGainDb(mediaLevel: Int, navigationLevel: Int, raisedLevel: Int, trimDb: Float = TRIM_DB): Float? {
+        val target = targetDb(mediaLevel, navigationLevel, trimDb)
+        if (target == Float.NEGATIVE_INFINITY) return null
+        return (target - dspDb(raisedLevel)).coerceAtMost(0f)
+    }
+
     /**
-     * The guidance gain in dB, at most [MAX_GAIN_DB]; null when
+     * The guidance gain in dB with the DSP left at the media level, at most [MAX_GAIN_DB]; null when
      * guidance is muted.
      */
     fun guidanceGainDb(mediaLevel: Int, navigationLevel: Int, trimDb: Float = TRIM_DB): Float? {
@@ -109,6 +142,10 @@ object GuangqiSelfMix {
 
     /** What to add to [gainDb] so that guidance gets that much louder in spite of the limiter. */
     fun driveDb(gainDb: Float): Float = (gainDb - DRIVE_FROM_DB).coerceIn(0f, MAX_DRIVE_DB)
+
+    /** The volume of DiPlay's other sound that makes up for the DSP at [level] instead of [ownLevel]. */
+    fun compensation(ownLevel: Int, level: Int): Float =
+        if (level <= ownLevel) 1f else linear((dspDb(ownLevel) - dspDb(level)).toFloat())
 
     /** Linear amplitude of [db]; 0 for −∞. */
     fun linear(db: Float): Float = if (db == Float.NEGATIVE_INFINITY) 0f else 10f.pow(db / 20f)

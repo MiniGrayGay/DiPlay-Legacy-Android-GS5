@@ -75,8 +75,20 @@ internal class AudioFocusCoordinator(
     private var switchDucking = false
     /** DiPlay's music during a self-mixed prompt ([GuangqiGuidanceMix]), 1 outside one. */
     private var guidanceDuckVolume = FULL_VOLUME
+    /** All of DiPlay's sound but guidance, while the car's volume is raised for a prompt; 1 otherwise. */
+    private var raiseCompensation = FULL_VOLUME
+    /** The car's media is muted and its channel is open for a prompt: DiPlay keeps its music silent itself. */
+    private var promptMutesMusic = false
     private val mixMusic = object : GuangqiGuidanceMix.Music {
         override fun setGuidanceDuck(volume: Float) = setGuidanceDuckVolume(volume)
+
+        override fun setRaiseCompensation(volume: Float) = setRaiseCompensationVolume(volume)
+
+        override fun setMusicMuted(muted: Boolean) = setPromptMutesMusic(muted)
+
+        override fun volumeLatencyMillis(): Long = GuangqiNavigationSource.volumeLatencyMillis(
+            outputLatencyMillis(AudioChannel.MEDIA, GuangqiNavigationSource.DEFAULT_LATENCY_MILLIS),
+            trackBufferMillis(AudioChannel.MEDIA))
 
         override fun navigationLatencyMillis(): Long = outputLatencyMillis(AudioChannel.NAVIGATION,
             GuangqiNavigationSource.DEFAULT_GUIDANCE_LATENCY_MILLIS)
@@ -241,6 +253,21 @@ internal class AudioFocusCoordinator(
         setMediaVolume(effectiveMediaVolume())
     }
 
+    @Synchronized
+    private fun setRaiseCompensationVolume(volume: Float) {
+        if (closed || raiseCompensation == volume) return
+        raiseCompensation = volume
+        setMediaVolume(effectiveMediaVolume())
+    }
+
+    /** Music goes on being received and written, at volume 0, so it is there at once after an unmute. */
+    @Synchronized
+    private fun setPromptMutesMusic(muted: Boolean) {
+        if (closed || promptMutesMusic == muted) return
+        promptMutesMusic = muted
+        setMediaVolume(effectiveMediaVolume())
+    }
+
     /** Called on every music PCM write. */
     fun onMediaPcm() {
         lastMediaPcmNanos = nowNs()
@@ -255,11 +282,13 @@ internal class AudioFocusCoordinator(
 
     /** The focus side's volume with the announcement duck and the switch duck composed in. */
     private fun effectiveMediaVolume(): Float {
+        if (promptMutesMusic) return 0f
         var volume = focusVolume
         if (announcementDucking) volume = minOf(volume, DUCKED_VOLUME)
         if (switchDucking) volume = minOf(volume, SWITCH_DUCKED_VOLUME)
         if (guidanceDuckVolume < FULL_VOLUME) volume = minOf(volume, guidanceDuckVolume)
-        return volume
+        // On top of every duck: it only undoes what the car's raised volume adds.
+        return volume * raiseCompensation
     }
 
     /** `AudioTrack.getLatency()` (hidden since API 17) of a [channel] track: mixer plus track buffer. */
@@ -295,6 +324,8 @@ internal class AudioFocusCoordinator(
         guidanceSource?.releaseNow()
         guidanceMix?.releaseNow()
         guidanceDuckVolume = FULL_VOLUME
+        raiseCompensation = FULL_VOLUME
+        promptMutesMusic = false
         assistantSource?.endedAll(assistantTracks.toList())
         assistantTracks.clear()
         active.clear()
@@ -310,7 +341,8 @@ internal class AudioFocusCoordinator(
         if (primary == null) {
             focusGeneration += 1
             focusVolume = FULL_VOLUME
-            mediaVolume = FULL_VOLUME
+            // A track that opens during a prompt must not miss what the prompt lowers.
+            mediaVolume = effectiveMediaVolume()
             abandonFocusLocked()
             return
         }
@@ -480,11 +512,17 @@ internal class AudioFocusCoordinator(
     }
 
     private fun applyMediaVolume(track: AudioTrack, entry: Entry) {
-        // Telephony and assistant speech remain audible, and navigation never enters this map.
+        // Telephony and assistant speech are never ducked, only kept as loud as before while the car's
+        // volume is raised. Guidance has its gain in its PCM.
         // This changes only the renderer's relative gain, never Android's user stream volume.
-        if (entry.channel != AudioChannel.MEDIA || entry.appliedVolume == mediaVolume) return
-        val applied = runCatching { track.setStereoVolume(mediaVolume, mediaVolume) == AudioTrack.SUCCESS }.getOrDefault(false)
-        if (applied) entry.appliedVolume = mediaVolume
+        val volume = when (entry.channel) {
+            AudioChannel.MEDIA -> mediaVolume
+            AudioChannel.NAVIGATION -> return
+            else -> raiseCompensation
+        }
+        if (entry.appliedVolume == volume) return
+        val applied = runCatching { track.setStereoVolume(volume, volume) == AudioTrack.SUCCESS }.getOrDefault(false)
+        if (applied) entry.appliedVolume = volume
     }
 
     private fun AudioChannel.focusPriority(): Int = when (this) {
