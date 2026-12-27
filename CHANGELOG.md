@@ -1,3 +1,10 @@
+# DiPlay 0.5.5.8 — 2026-12-27
+
+- Guangqi GS5: the centre screen loses every 15th frame to the cluster instead of every third, for the placeholder, the cluster map, media and phone alike. DiPlay writes the ROM's own `persist.sys.ratio` (default 2) as 14, only if it is not set yet. **Restart the head unit once after installing**: SurfaceFlinger reads it only at start. The value stays when DiPlay is removed; `setprop persist.sys.ratio 2` as root and a restart undo it.
+- The cost: while the centre screen moves, the cluster's picture updates about 2 to 4 times a second.
+- Replaces 0.5.5.7's closing of the cluster channel, which is removed.
+- Not checked in the car yet.
+
 # DiPlay 0.5.5.7 — 2026-12-27
 
 - Guangqi GS5, cluster map off with turn-by-turn on: the still placeholder no longer makes the centre screen stutter. The car's SurfaceFlinger drops the centre screen's frame in every third round while the cluster's picture channel is open, whether the cluster changes or not. Two seconds after the cluster shows navigation DiPlay closes that channel, and opens it again when the cluster goes to media or phone, or when the route ends. To check in the car: the placeholder stays, the media and phone pages still update. The cluster map itself is unchanged.

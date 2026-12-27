@@ -593,8 +593,6 @@ class CarPlayHostActivity : ComponentActivity() {
     /** Guangqi, cluster map off, route running: the still layer that goes with [updateGuangqiGuidance]. */
     private var turnOnlyPresentation: ClusterMapPresentation? = null
     private var turnOnlyFailed = false
-    /** Keeps that still layer from costing the centre screen every third frame. */
-    private val guangqiClusterGate by lazy { GuangqiClusterGate(applicationContext, ::appendLog) }
     // Copies of stream 111 outside the dashboard (centre card, launcher maps) each get their own decoder.
     private val mirrorSink: (String, Surface?) -> Unit = { key, surface -> sink?.setMirrorSurface(SCREEN_TYPE_ALT, key, surface) }
     private val mirrorsChanged: () -> Unit = {
@@ -904,7 +902,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         initializeSessionLog()
         installCrashDiagnostics()
-        if (guangqiCluster) guangqiClusterGate.recover()
+        if (guangqiCluster) appendLog(GuangqiCompositionRatio.apply())
         val reverseFilter = IntentFilter().apply {
             addAction("com.yecon.action.BACKCAR_STOP")
             addAction("android.intent.action.BACK_CAR_STOP")
@@ -1794,7 +1792,6 @@ class CarPlayHostActivity : ComponentActivity() {
             layer.show()
             turnOnlyPresentation = layer
             appendLog("Cluster map: off; showing the placeholder for turn-by-turn")
-            guangqiClusterGate.start()
             true
         } catch (error: RuntimeException) {
             turnOnlyFailed = true // until the next route
@@ -1807,7 +1804,6 @@ class CarPlayHostActivity : ComponentActivity() {
         if (clusterTurnGuidance == null) turnOnlyFailed = false
         val layer = turnOnlyPresentation ?: return
         turnOnlyPresentation = null
-        guangqiClusterGate.stop()
         runCatching { layer.dismiss() }
         syncGuangqiClusterReady()
     }
